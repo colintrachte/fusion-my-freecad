@@ -2059,6 +2059,43 @@ class _SketchEditWorkbenchObserver:
             fmf_sketch_tools.immunize_sketch_internal_faces(obj)
         except Exception as error:
             record_startup_failure("rebuild sketch faces after edit", error)
+        try:
+            doc = getattr(obj, "Document", None)
+            if doc:
+                for feature in getattr(doc, "Objects", ()):
+                    if hasattr(feature, "isDerivedFrom") and (
+                        feature.isDerivedFrom("PartDesign::Pad")
+                        or feature.isDerivedFrom("PartDesign::Pocket")
+                    ):
+                        prof = getattr(feature, "Profile", None)
+                        if prof and isinstance(prof, (tuple, list)) and len(prof) >= 2:
+                            target, subs = prof[0], prof[1]
+                            if (
+                                target == obj
+                                and subs
+                                and any(s.startswith("?InternalFace") for s in subs)
+                            ):
+                                cleaned_subs = []
+                                changed = False
+                                for s in subs:
+                                    if s.startswith("?InternalFace"):
+                                        c = s.lstrip("?")
+                                        if (
+                                            hasattr(obj, "getSubObject")
+                                            and obj.getSubObject(c) is not None
+                                        ):
+                                            cleaned_subs.append(c)
+                                            changed = True
+                                            continue
+                                    cleaned_subs.append(s)
+                                if changed:
+                                    feature.Profile = (target, cleaned_subs)
+                                    if hasattr(feature, "recompute"):
+                                        feature.recompute()
+                                    if hasattr(doc, "recompute"):
+                                        doc.recompute()
+        except Exception as error:
+            record_startup_failure("recover sketch feature profile references after edit", error)
         # Clear whole-sketch selection so multi-region sketches don't trick the user
         # with an all-green highlight that fails when Extrude (Pad) is clicked.
         try:
@@ -2257,6 +2294,32 @@ class _SketchRepairObserver:
                     and len(profile_tuple) >= 2
                 ):
                     sketch_obj, sub_elements = profile_tuple[0], profile_tuple[1]
+                    if (
+                        sketch_obj
+                        and sub_elements
+                        and any(s.startswith("?InternalFace") for s in sub_elements)
+                    ):
+                        cleaned_subs = []
+                        changed = False
+                        for s in sub_elements:
+                            if s.startswith("?InternalFace"):
+                                c = s.lstrip("?")
+                                if (
+                                    hasattr(sketch_obj, "getSubObject")
+                                    and sketch_obj.getSubObject(c) is not None
+                                ):
+                                    cleaned_subs.append(c)
+                                    changed = True
+                                    continue
+                            cleaned_subs.append(s)
+                        if changed:
+                            obj.Profile = (sketch_obj, cleaned_subs)
+                            if hasattr(obj, "recompute"):
+                                obj.recompute()
+                            doc = getattr(obj, "Document", None)
+                            if doc is not None and hasattr(doc, "recompute"):
+                                doc.recompute()
+                            sub_elements = cleaned_subs
                     is_empty_subs = (
                         not sub_elements or sub_elements == [""] or sub_elements == ("",)
                     )

@@ -1023,10 +1023,9 @@ def immunize_sketch_internal_faces(sketch_or_vp):
         if hasattr(sketch_or_vp, "isDerivedFrom") and sketch_or_vp.isDerivedFrom(
             "Sketcher::SketchObject"
         ):
-            doc = getattr(sketch_or_vp, "Document", None)
-            if doc and hasattr(Gui, "getDocument"):
-                gui_doc = Gui.getDocument(doc.Name)
-                vp = gui_doc.getObject(sketch_or_vp.Name) if gui_doc else None
+            vp = getattr(sketch_or_vp, "ViewObject", None)
+            if vp is None and hasattr(Gui, "ActiveDocument") and Gui.ActiveDocument:
+                vp = Gui.ActiveDocument.getObject(getattr(sketch_or_vp, "Name", ""))
         if vp is None or not hasattr(vp, "RootNode"):
             return False
 
@@ -1039,9 +1038,15 @@ def immunize_sketch_internal_faces(sketch_or_vp):
         while stack:
             node = stack.pop()
             tname = node.getTypeId().getName().getString() if hasattr(node, "getTypeId") else ""
-            if "SoToggleSwitch" in tname or tname == "ToggleSwitch":
-                toggle = node
-                break
+            if "ToggleSwitch" in tname or "Switch" in tname:
+                for i in range(node.getNumChildren()):
+                    c = node.getChild(i)
+                    c_name = c.getTypeId().getName().getString() if hasattr(c, "getTypeId") else ""
+                    if "SoSketchFaces" in c_name or "SketchFaces" in c_name:
+                        toggle = node
+                        break
+                if toggle is not None:
+                    break
             if hasattr(node, "getNumChildren"):
                 for i in range(node.getNumChildren()):
                     stack.append(node.getChild(i))
@@ -2083,6 +2088,67 @@ def _notify_midpoint(text: str, error: bool = False) -> None:
     notify("Midpoint", text, error=error)
 
 
+def _notify_collinear(text: str, error: bool = False) -> None:
+    notify("Collinear", text, error=error)
+
+
+def constrain_collinear(sketch=None, line1=None, line2=None):
+    """Constrain selected linear geometry to be collinear.
+
+    FreeCAD implements collinearity through the unified Tangent constraint solver
+    on linear segments. When explicit line indices are provided, creates a 'Tangent'
+    constraint on the sketch directly. When called without explicit geometry and Gui
+    is active, delegates to ``Sketcher_ConstrainTangent`` to support interactive picking
+    and selection.
+    """
+    sketch = sketch or active_sketch()
+    if sketch is None:
+        _notify_collinear("Open a sketch in edit mode first.", error=True)
+        return {"status": "no-sketch"}
+
+    if line1 is not None and line2 is not None:
+        import Sketcher
+
+        document = getattr(App, "ActiveDocument", None)
+        _open_transaction(document, "Constrain Collinear")
+        try:
+            c = Sketcher.Constraint("Tangent", int(line1), int(line2))
+            _safe_add_constraint(sketch, c)
+            _commit_transaction(document)
+            _recompute(sketch)
+            return {"status": "ok"}
+        except Exception as exc:
+            _abort_transaction(document)
+            _notify_collinear(str(exc), error=True)
+            return {"status": "error", "message": str(exc)}
+
+    if Gui is not None and hasattr(Gui, "runCommand"):
+        try:
+            Gui.runCommand("Sketcher_ConstrainTangent")
+            return {"status": "ok"}
+        except Exception:
+            pass
+
+    return {"status": "no-selection"}
+
+
+class ConstrainCollinearCommand(SketcherCommand):
+    """``FMF_ConstrainCollinear`` ribbon command."""
+
+    def GetResources(self):
+        return {
+            "Pixmap": "FMF_ConstrainCollinear",
+            "MenuText": "Collinear",
+            "ToolTip": (
+                "Constrain two or more lines to lie along the same infinite straight line.\n"
+                "(Uses FreeCAD's unified tangent/collinear solver constraint)."
+            ),
+        }
+
+    def Activated(self):
+        constrain_collinear()
+
+
 class ConstrainMidpointCommand(SketcherCommand):
     """``FMF_ConstrainMidpoint`` ribbon command."""
 
@@ -2946,6 +3012,7 @@ def register(add_command=None):
     register_with("FMF_MirrorWithConstraints", MirrorWithConstraintsCommand())
     register_with("FMF_AddMidline", AddMidlineCommand())
     register_with("FMF_ConstrainMidpoint", ConstrainMidpointCommand())
+    register_with("FMF_ConstrainCollinear", ConstrainCollinearCommand())
     register_with("FMF_CreateSlot", SmartSlotCommand())
     register_with("FMF_SmartOffset", SmartOffsetCommand())
     register_with("FMF_SolverDiagnostics", SolverDiagnosticsCommand())

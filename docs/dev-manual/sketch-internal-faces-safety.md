@@ -80,9 +80,13 @@ To prevent this issue from recurring, FMF maintains two permanent guardrails:
 ### Invariant 1: Immunize `pcSketchFacesToggle` with `SoPickStyle(UNPICKABLE)`
 
 `fmf_sketch_tools.immunize_sketch_internal_faces(sketch_or_vp)` traverses the view provider's
-Coin3D root node to locate `pcSketchFacesToggle` (`SoToggleSwitch`). It inserts an
-`SoPickStyle(style=UNPICKABLE)` node at index 0 of the toggle switch.
+Coin3D root node to locate `pcSketchFacesToggle` (`SoToggleSwitch` / `SoSwitch` holding `SoSketchFaces`).
+It inserts an `SoPickStyle(style=UNPICKABLE)` node at index 0 of the switch.
 
+- **ViewProvider resolution:** Must use `getattr(sketch_or_vp, "ViewObject", None)` (or
+  `Gui.ActiveDocument.getObject()`), not non-existent `Gui.getDocument()`.
+- **Target verification:** Node traversal verifies that `SoSketchFaces` is a direct child of the
+  switch before inserting `SoPickStyle`, ensuring other toggle nodes are unaffected.
 - **Why this works:** During rendering (`SoGLRenderAction`), `SoPickStyle` has no effect, so face
   visuals render normally. During ray picking (`SoRayPickAction`), Coin3D skips `pcSketchFaces`
   entirely. `pp->getPath()->containsNode(pcSketchFaces)` is never true outside edit mode, so the
@@ -115,6 +119,18 @@ if sketch_obj and hasattr(sketch_obj, "InternalShape") and is_empty_subs:
 `sketch_obj.Visibility = True` must **only** be set if the Pad has not yet produced a valid solid
 (`len(solids) == 0`). If the Pad already has a solid body, the profile sketch must remain hidden
 (`Visibility = False`) in accordance with standard PartDesign conventions.
+
+### Invariant 3: Automatic Recovery of Stranded `?InternalFace` References
+
+When a sketch is opened for edit mode, FreeCAD 1.1's topological naming system invalidates dependent
+sub-elements by prepending a `?` marker (e.g. `?InternalFace1`), throwing `CADKernelError: Sub shape not found`.
+FreeCAD leaves this `?` marker stranded even after edit mode closes and `InternalShape` is recomputed.
+
+`_SketchEditWorkbenchObserver.slotResetEdit` and `_SketchRepairObserver.slotChangedObject` check for
+stranded `?InternalFace*` entries on any dependent Pad or Pocket `Profile`. If the referenced sketch
+contains the named sub-element (e.g. `sketch.getSubObject("InternalFace1")` resolves), FMF strips
+the `?` prefix, restores the clean name to `obj.Profile`, and triggers recomputation so the feature
+recovers immediately to a valid solid body.
 
 ---
 
