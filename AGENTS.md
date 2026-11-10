@@ -10,7 +10,7 @@
   dependencies, compatibility declarations, or internal data when the task requires them.
 
 ## Internal Scratchpad & Snippet Cache: `ai_poop/`
-- **Default / Project-Local:** All agent scratchpads, FreeCAD diagnostic snippets, and execution helpers belong in the project-local [`ai_poop/`](./ai_poop/README.md).
+- **Default / Project-Local:** All agent scratchpads, FreeCAD diagnostic snippets, and execution helpers belong in the project-local [`ai_poop/`](ai_poop/README.md).
 - **Check local first:** Before creating one-off diagnostic scripts, FreeCAD subprocess runners, or Coin3D calculations, check `ai_poop/`.
 - **Global Poop Rule:** A portable global folder exists on the Desktop (`~/Desktop/AI_Poop`), but **NEVER** read from, write to, or modify the global folder unless the user explicitly requests it.
 - **Strict Separation:** Never put project-specific logic, repository paths, or addon build scripts into the global folder.

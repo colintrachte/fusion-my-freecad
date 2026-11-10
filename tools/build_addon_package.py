@@ -22,10 +22,10 @@ PACKAGE_NAME = "FMF"
 PACKAGE_METADATA_FILES = (
     "package.xml",
     "LICENSE",
-    "THIRD_PARTY_NOTICES.md",
-    "CHANGELOG.md",
+    "docs/legal/third-party-notices.md",
+    "docs/history/changelog.md",
     "README.md",
-    "docs/user-guide/INSTALL-FREECAD-ADDON.md",
+    "docs/user-manual/installation.md",
     # The install guide tells users to recover with this macro after removing the
     # add-on, so it has to travel inside the archive.
     "tools/RestoreFMF.FCMacro",

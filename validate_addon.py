@@ -32,7 +32,7 @@ def main() -> int:
         [
             ROOT / "package.xml",
             ROOT / "LICENSE",
-            ROOT / "THIRD_PARTY_NOTICES.md",
+            ROOT / "docs/legal/third-party-notices.md",
         ]
     )
     package_files.extend(

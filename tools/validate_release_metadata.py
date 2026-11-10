@@ -25,19 +25,21 @@ def validate(root: Path, version: str) -> None:
     if packaged != version:
         raise RuntimeError(f"Workflow version {version!r} does not match package.xml {packaged!r}")
 
-    notes = root / "docs" / "release-notes" / f"RELEASE-NOTES-{version}.md"
+    notes = root / "docs" / "history" / "release-notes" / f"RELEASE-NOTES-{version}.md"
     if not notes.is_file():
         raise RuntimeError(f"Missing {notes.relative_to(root)}")
     if "TODO" in notes.read_text(encoding="utf-8"):
         raise RuntimeError(f"Finish the TODO in {notes.relative_to(root)} before releasing")
 
-    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    changelog = (root / "docs/history/changelog.md").read_text(encoding="utf-8")
     heading = re.compile(rf"^## {re.escape(version)}(?:\s|$)", re.MULTILINE)
     count = len(heading.findall(changelog))
     if count != 1:
-        raise RuntimeError(f"CHANGELOG.md must have exactly one {version} section; found {count}")
+        raise RuntimeError(
+            f"docs/history/changelog.md must have exactly one {version} section; found {count}"
+        )
     if "TODO" in changelog:
-        raise RuntimeError("Finish every CHANGELOG.md TODO before releasing")
+        raise RuntimeError("Finish every docs/history/changelog.md TODO before releasing")
 
 
 def main() -> int:

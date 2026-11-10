@@ -1,8 +1,12 @@
-# FMF AI harness — multi-model routing and fusion
+# FMF AI Harness — Multi-Model Routing & Fusion
 
-> This doc pairs with `REVIEW_TIERS.template.md` (defines the project's top review tier,
-> referenced below as "your top tier") and `ROADMAP.template.md` (the task-list format
-> `helper_scripts/PMT/route_tasks.py` and `helper_scripts/PMT/pack_task.py` parse).
+> **Instantiation note:** This file is FMF's PMT2 routing policy. The model roster, routing
+> mechanics, the `pack_task.py` workflow, the fusion protocol — is reusable as written.
+> This doc pairs with the root `AGENTS.md`, optional `REVIEW_TIERS.md` (defines the
+> project's top review tier), and `docs/roadmap.md`. PMT2 normally supplies the browser board
+> from the central installation; local `helper_scripts/PMT/*` commands below apply only when
+> this project deliberately installed fallback mechanics (the compatibility profile ID is
+> `pmt1-legacy`).
 
 This doc exists because most of what a coding assistant does is bounded, well-specified work
 that a free-tier AI model can do just as well as a paid one — if the task is packaged
@@ -22,7 +26,7 @@ prompt fixes that — split the task or pick a different model.
 
 | Model                                             | Intelligence                        | Hard limits                                                                                                                                                                                                                                                                                                                                                                                                                                                     | Output capture                                                                                        |
 | ------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| **Codex** (primary)                               | High                                | Full repo access via tools                                                                                                                                                                                                                                                                                                                                                                                                                                      | Edits files directly                                                                                  |
+| **Codex** (you)                                   | High                                | Full repo access via tools                                                                                                                                                                                                                                                                                                                                                                                                                                      | Edits files directly                                                                                  |
 | **Gemini**                                        | Low                                 | Up to **10 files per prompt**, 100 MB each (Google-documented); a signed-out web-composer test preserved **32,000 characters** but silently truncated 32,001+ to exactly 32,000. Google publishes no signed-in/plan-specific composer cap, so treat >32k as unsafe                                                                                                                                                                                             | Paste back; verify carefully — low intelligence means check correctness, not just plausibility        |
 | **ChatGPT** (free tier)                           | Domain depends on custom GPT used   | ~4 user messages/session; free-tier upload cap **3 files per day** (OpenAI-documented). On Plus, Pro, and Business, pasting over **5,000 characters** automatically becomes a file attachment (OpenAI-documented); OpenAI does not document whether the same conversion applies to Free                                                                                                                                                                    | If converted/uploaded, attach context and paste the task separately                                  |
 | **Kimi**                                          | Medium                              | 20 files per session; ~35,000 chars per paste (single observed data point — refine if more data comes in)                                                                                                                                                                                                                                                                                                                                                       | Paste back                                                                                            |
@@ -66,13 +70,13 @@ The `paid-ai` route is a capability pool resolved to an eligible roster entry, n
 identity embedded in the task. Named `Route: ... (manual)` overrides and tasks without the
 new requirement fields retain the legacy behavior below during migration.
 
-For legacy tasks, work through these in order; the first match wins. The top tier is Class 3
-user-state and document integrity as defined by `REVIEW_TIERS.md`.
+For legacy tasks, work through these in order; the first match wins. **Class 3** refers to
+the destructive-write and high-risk surface defined by FMF's review policy
 (safety-critical firmware, financial ledger code, data-loss-risk migrations, etc. — every
 project has _some_ candidate for this, even a "boring" one; if truly none applies, say so
 explicitly rather than leaving the placeholder).
 
-1. **Is it Class 3 user-state or document-integrity work?** No free-tier model writes it, ever —
+1. **Is it Class 3?** No free-tier model writes top-tier code, ever —
    unattended or not. Free-tier models may produce _read-only research_ that feeds a
    top-tier decision, but the implementation is the senior model + author review only.
 2. **Does it require synthesizing multiple projects?** → **Paid AI (`paid-ai`)** in a sandbox
@@ -116,7 +120,7 @@ to go looking for, nothing irrelevant padding out its budget.
 
 **Two sources, prefer the first:**
 
-- **The roadmap's `Context:` / `Implement:` lines** (see `ROADMAP.template.md`). Every
+- **The roadmap's `Context:` / `Implement:` lines** (see `docs/roadmap.md`). Every
   roadmap item names its required files up front. If the task is a roadmap item, the file
   list already exists — use it.
 - **A per-component `CONTEXT.md` file**, when the task is scoped to one module. A short
@@ -128,7 +132,8 @@ unit-test files in its exported file lists or context pack unless the task is sp
 about unit tests. Tests that may be needed for an implementation task belong to the later
 fusion pass, after the reviewing AI has decided which proposal to implement.
 
-**Assembling the pack:** use `helper_scripts/PMT/context_pack.py` to concatenate the chosen
+**Assembling the pack:** use PMT2's Pack action. When local fallback mechanics are installed,
+`helper_scripts/PMT/context_pack.py` can also concatenate the chosen
 files into one paste-ready block with a file-count/line-count summary, and a warning if the
 set exceeds the target model's budget from §1. By default the bundle is written to
 `scratch.txt`; pass `--stdout` to print it instead:
@@ -137,12 +142,13 @@ set exceeds the target model's budget from §1. By default the bundle is written
 python helper_scripts/PMT/context_pack.py --model kimi path/to/CONTEXT.md path/to/file.c path/to/file.h
 ```
 
-**The Quest Board (`pack_task.py`) does all of this for you** — pick tasks from a
+**The Quest Board does all of this for you** — pick tasks from a
 sortable/filterable table, preview the assembled pack, page through chunks, edit the
 prompt, and either copy/save for manual paste or send straight to a programmatic model
 (§8). Its page-2 preview collapses only consecutive completely empty lines in the
 transmitted copy; comments, docstrings, whitespace-bearing lines, source files, and CLI
-packs stay intact. Run it with:
+packs stay intact. PMT2 launches from the central toolkit without a project-local command.
+For a profile with installed fallback mechanics, run:
 
 ```sh
 python helper_scripts/PMT/pack_task.py
@@ -179,15 +185,16 @@ the CLI, pass a provider-appropriate `--max-chars`, or `0` to force a single blo
 
 1. Find the item in the roadmap; note its **review tier** and its `Context:`/`Implement:`
    file lists (or write them yourself for an ad-hoc task).
-2. Route it: apply §2's rules, or run `python helper_scripts/PMT/route_tasks.py` to (re)stamp
-   the roadmap's `**Route:**` annotations so this doesn't have to be re-derived by hand.
-3. Assemble the pack via `pack_task.py` (recommended) or `context_pack.py` directly.
+2. Route it: apply §2's rules, refresh routing in PMT2, or—when local fallback mechanics are
+   installed—run `python helper_scripts/PMT/route_tasks.py` to re-stamp the roadmap.
+3. Assemble the pack in PMT2 (recommended), or use local `pack_task.py`/`context_pack.py`
+   when those mechanics are installed.
 4. If manual paste: paste chunk(s) in order first (if any), then the §4 prompt template as
    the closing message.
 5. Copy the model's full response back into that task's AI inbox file — don't apply
    anything from memory or a partial copy. The Quest Board's pack screen has a "Save to
    Inbox" button that appends the paste to
-   `helper_scripts/PMT/ai_inbox/<ID-fragment>-<title-fragment>.md` for identified tasks (or a
+   `PMT_inbox/<ID-fragment>-<title-fragment>.md` for identified tasks (or a
    short title slug for a legacy task; auto-created, gitignored). Names are capped at 20
    characters and the full task ID is recorded at the top of the file; pasting into that
    file by hand works identically
@@ -203,20 +210,36 @@ the CLI, pass a provider-appropriate `--max-chars`, or `0` to force a single blo
    ideas that serve the actual task. Never apply an inbox response verbatim merely because it
    is polished or unanimous.
 7. After the fused implementation is verified and the task is finished, move its inbox file
-   from `helper_scripts/PMT/ai_inbox/` to `helper_scripts/PMT/assimilated/`. This records that the
+   from `PMT_inbox/` to `PMT_assimilated/`. This records that the
    proposal has been consumed while keeping working and completed material distinct. Both
    folders are local working state and should be gitignored unless the project deliberately
    chooses otherwise.
 
 ---
 
-## 4. The task prompt template
+## 4. The task prompt template + durable response contract
 
-The project-specific `helper_scripts/PMT/system_prompt.txt` carries durable identity,
-constraints, evidence rules, and review boundaries. This task prompt carries only the
-changing assignment. Reuse the structure for code, documents, research, design, data, or
+The root `AGENTS.md` carries durable identity, constraints, evidence rules, and review
+boundaries for a PMT2 project. A project with installed fallback mechanics may additionally use
+`helper_scripts/PMT/system_prompt.txt`. This task prompt carries only the changing
+assignment. Reuse the structure for code, documents, research, design, data, or
 physical-project preparation; replace artifact-location examples with the most precise
 locator the project supports.
+
+The mechanics module `pmt/backend/packing.py` (with installed fallback in
+`helper_scripts/PMT/pack_delivery.py`) is the single durable owner of the anchored
+response contract injected into free-AI task packs. This template describes that behavior
+rather than creating a second prompt implementation:
+
+- Code-change responses must provide a unified diff when feasible or complete, runnable
+  code blocks with `File:`, `Action: insert | replace | delete`, and `Anchor:` (exact
+  symbol, heading, or 2-3 lines of surrounding context).
+- Analysis, research, documentation, and inspection tasks may return `[NO CHANGE NEEDED]`
+  or `[NOT FOUND] Anchor: ...` without forcing code patches when evidence is absent.
+- Class 3 tasks keep the research-only boundary (`model output is research only and must
+  not be applied without human review`); any code suggestions are labeled `PROPOSAL`.
+- Repository-aware handoffs apply the same `File`/`Action`/`Anchor` rules even when file
+  bodies are not pasted inline.
 
 ```text
 OUTCOME:
@@ -240,7 +263,9 @@ Return only <exact deliverable and format>. Support factual claims with the most
 available artifact location (`path:line`, page, sheet/cell, timestamp, or object name).
 Write [NOT FOUND] when supplied evidence is absent. Label inferences. Do not invent facts,
 results, or missing context; do not widen scope, add dependencies, or modify artifacts
-unless explicitly authorized.
+unless explicitly authorized. For code changes, follow the anchored response contract
+injected by pmt/backend/packing.py (File / Action: insert|replace|delete / Anchor +
+complete code, or a unified diff).
 ```
 
 **Per-model adjustments:**
@@ -267,7 +292,7 @@ codebase. Run them through the same scrutiny as any unverified claim:
    trusted because it looks specific. `[NOT FOUND]` markers are honest; confident-sounding
    fabricated line numbers are not — and low-intelligence models produce these more often.
 2. **Classify before merging.** Apply this project's review-tier taxonomy
-   (`REVIEW_TIERS.template.md`) to whatever the response _proposes_, not to the task as
+   (`REVIEW_TIERS.md`, when installed) to whatever the response _proposes_, not to the task as
    originally framed — a free-tier model can wander into the top tier without flagging it.
 3. **Reconcile disagreement, don't average it.** If two models propose conflicting
    approaches, that's a signal to think about the tradeoff yourself, not to split the
@@ -340,11 +365,10 @@ as `context_pack.py`, prepends the task text, POSTs to the model's OpenAI-compat
 endpoint, and writes the raw response to `--out` or stdout. Run the §5 fusion protocol on
 that file before any change touches the codebase.
 
-**System prompt:** `query_model.py` and `pack_task.py` both load a project-specific system
-prompt from `helper_scripts/PMT/system_prompt.txt` if that file exists, falling back to a
-generic guardrail prompt otherwise. Create `helper_scripts/PMT/system_prompt.txt` for this
-project with the same hard constraints named in §4's template (language/runtime, forbidden
-patterns, dependency policy) — see `helper_scripts/PMT/README.md`.
+**System prompt:** In PMT2, root `AGENTS.md` is the durable project instruction source.
+Local `query_model.py` and `pack_task.py` load `helper_scripts/PMT/system_prompt.txt` when
+that fallback file exists and otherwise use a generic guardrail prompt. Do not create or
+refer to that local file in a centralized PMT2 project merely to satisfy this document.
 
 **What does NOT change:**
 

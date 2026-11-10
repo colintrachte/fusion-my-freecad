@@ -12,9 +12,9 @@ multi-workbench experience for FreeCAD users. Read the Project Context before ap
 below — the rules serve the project, and you cannot weigh a tradeoff well without knowing
 what the project is.
 
-The product contract is `docs/dev-guide/CURRENT-FEATURE-INVENTORY.md`; this file governs how to work on it.
+The product contract is `docs/dev-manual/current-feature-contract.md`; this file governs how to work on it.
 
-Multi-model work follows `docs/ai-harness.md` and `docs/roadmap.md`.
+Multi-model work follows `docs/dev-manual/ai-harness.md` and `docs/plans/roadmap.md`.
 
 ---
 
@@ -29,7 +29,7 @@ Multi-model work follows `docs/ai-harness.md` and `docs/roadmap.md`.
 
 ## 1. User-state and document-integrity carve-out (highest precedence)
 
-Full definitions live in `REVIEW_TIERS.md` — read it before touching anything in this
+Full definitions live in `docs/dev-manual/review-tiers.md` — read it before touching anything in this
 tier. Summary:
 
 - **Never** auto-merge a change in this tier. It requires human review and any checklist
@@ -148,7 +148,7 @@ Follow the existing Python/PySide style enforced by Ruff and the surrounding fil
 
 ## 7. Change-Class Taxonomy
 
-See `REVIEW_TIERS.md` for the full Class 1/2/3 definitions. This governs AI participation:
+See `docs/dev-manual/review-tiers.md` for the full Class 1/2/3 definitions. This governs AI participation:
 Class 3 is never unattended, Class 2 is stage-and-approve, Class 1 may be merged by AI if
 the build/tests pass. When a change spans classes, it takes the bar of the highest class
 it touches.

@@ -48,6 +48,7 @@ def test_normal_startup_registers_everything(env, bootstrap, monkeypatch):
     _run_init_gui(env, bootstrap, monkeypatch)
     assert set(env.commands) == {
         "FMF_AddMidline",
+        "FMF_ConstrainCollinear",
         "FMF_ConstrainMidpoint",
         "FMF_CopyDiagnostics",
         "FMF_CreateSketch",

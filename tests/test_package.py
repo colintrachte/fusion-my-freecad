@@ -66,7 +66,7 @@ def test_required_files_are_present():
         ROOT / "fmf_sketch_tools.py",
         ROOT / "fmf_transitions.py",
         ROOT / "LICENSE",
-        ROOT / "THIRD_PARTY_NOTICES.md",
+        ROOT / "docs/legal/third-party-notices.md",
         RESOURCES / "RibbonStructure.json",
         RESOURCES / "layout-v3.json",
         RESOURCES / "layout-manifest.json",
@@ -504,6 +504,10 @@ def test_mirror_with_constraints_sits_beside_the_native_mirror(layout, manifest)
     assert "FMF_ConstrainMidpoint" in const_order
     assert const_by_name["FMF_ConstrainMidpoint"][2] == "small"
     assert const_by_name["FMF_ConstrainMidpoint"][3] == "Midpoint"
+    assert "FMF_ConstrainCollinear" in const_order
+    assert const_by_name["FMF_ConstrainCollinear"][2] == "small"
+    assert const_by_name["FMF_ConstrainCollinear"][3] == "Collinear"
+    assert const_by_name["FMF_ConstrainCollinear"][4] == "FMF_ConstrainCollinear"
     assert "Sketcher_ConstrainCoincidentUnified" in const_order
     assert "Sketcher_ConstrainCoincident" not in const_order
     assert (
@@ -512,6 +516,8 @@ def test_mirror_with_constraints_sits_beside_the_native_mirror(layout, manifest)
         == 1
     )
     assert "FMF_ConstrainMidpoint" in manifest["primaryCommands"]
+    assert "FMF_ConstrainCollinear" in manifest["primaryCommands"]
+    assert "FMF_ConstrainCollinear" in manifest["authoredIcons"]
 
     frequent_panel = {
         panel["name"]: panel for panel in layout["workbenches"]["FMFSketchWorkbench"]

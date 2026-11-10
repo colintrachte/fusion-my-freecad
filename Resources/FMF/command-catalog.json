@@ -48,7 +48,7 @@
       "kind": "help",
       "name": "FMF keyboard shortcuts",
       "aliases": ["shortcut help", "key bindings"],
-      "target": "docs/user-guide/SHORTCUTS.md"
+      "target": "docs/user-manual/command-map.md"
     },
     "object:document-tree": {
       "kind": "object",

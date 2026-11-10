@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="collinearGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#ff5f00" />
+      <stop offset="40%" stop-color="#ef2929" />
+      <stop offset="100%" stop-color="#c51900" />
+    </linearGradient>
+  </defs>
+
+  <g transform="translate(32, 32) rotate(-45)">
+    <!-- Collinear dashed guide axis across the full diagonal -->
+    <line x1="-39" y1="0" x2="39" y2="0" stroke="#2e3436" stroke-width="3" stroke-dasharray="4,3" stroke-linecap="round" opacity="0.7" />
+    <line x1="-39" y1="0" x2="39" y2="0" stroke="#d3d7cf" stroke-width="1.5" stroke-dasharray="4,3" stroke-linecap="round" />
+
+    <!-- Collinear Segment 1 -->
+    <line x1="-31" y1="0" x2="-8" y2="0" stroke="#280000" stroke-width="8.5" stroke-linecap="round" />
+    <line x1="-31" y1="0" x2="-8" y2="0" stroke="url(#collinearGrad)" stroke-width="5" stroke-linecap="round" />
+    <line x1="-29" y1="-1" x2="-10" y2="-1" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" opacity="0.65" />
+
+    <!-- Collinear Segment 2 -->
+    <line x1="8" y1="0" x2="31" y2="0" stroke="#280000" stroke-width="8.5" stroke-linecap="round" />
+    <line x1="8" y1="0" x2="31" y2="0" stroke="url(#collinearGrad)" stroke-width="5" stroke-linecap="round" />
+    <line x1="10" y1="-1" x2="29" y2="-1" stroke="#ffffff" stroke-width="1.2" stroke-linecap="round" opacity="0.65" />
+
+    <!-- Vertex endpoints -->
+    <circle cx="-31" cy="0" r="2.8" fill="#280000" />
+    <circle cx="-31" cy="0" r="1.6" fill="#ffffff" />
+    <circle cx="-8" cy="0" r="2.8" fill="#280000" />
+    <circle cx="-8" cy="0" r="1.6" fill="#ffffff" />
+
+    <circle cx="8" cy="0" r="2.8" fill="#280000" />
+    <circle cx="8" cy="0" r="1.6" fill="#ffffff" />
+    <circle cx="31" cy="0" r="2.8" fill="#280000" />
+    <circle cx="31" cy="0" r="1.6" fill="#ffffff" />
+  </g>
+</svg>

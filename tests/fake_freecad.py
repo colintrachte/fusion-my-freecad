@@ -485,7 +485,9 @@ class FakeConstraint:
             if len(arguments) >= 2:
                 self.First, self.Second = arguments[0], arguments[1]
         elif ctype in ("Coincident", "Tangent", "Perpendicular", "Parallel"):
-            if len(arguments) >= 2:
+            if len(arguments) == 2 and ctype in ("Tangent", "Perpendicular", "Parallel"):
+                self.First, self.Second = arguments[0], arguments[1]
+            elif len(arguments) >= 2:
                 self.First, self.FirstPos = arguments[0], arguments[1]
             if len(arguments) >= 4:
                 self.Second, self.SecondPos = arguments[2], arguments[3]

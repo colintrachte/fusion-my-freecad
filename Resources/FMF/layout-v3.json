@@ -1,5 +1,5 @@
 {
-  "layoutVersion": "1.9.6",
+  "layoutVersion": "1.9.7",
   "targetFreeCAD": "1.1.x",
   "dropdownButtons": {
     "FMF_MoreCreate_ddb": [
@@ -1469,6 +1469,13 @@
             "small",
             "Tangent",
             "Constraint_Tangent"
+          ],
+          [
+            "FMF_ConstrainCollinear",
+            "SketcherWorkbench",
+            "small",
+            "Collinear",
+            "FMF_ConstrainCollinear"
           ],
           [
             "Sketcher_ConstrainEqual",

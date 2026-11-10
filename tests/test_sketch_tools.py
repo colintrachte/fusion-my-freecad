@@ -909,3 +909,31 @@ def test_a_mirrored_arc_is_not_given_a_radius_it_already_has(tools):
     types_added = _links(tools, arc)
     assert "Equal" not in types_added, types_added
     assert types_added.count("Symmetric") == 3
+
+
+def test_constrain_collinear_command_and_execution(tools, env):
+    cmd = tools.ConstrainCollinearCommand()
+    res = cmd.GetResources()
+    assert res["Pixmap"] == "FMF_ConstrainCollinear"
+    assert res["MenuText"] == "Collinear"
+    assert "infinite straight line" in res["ToolTip"]
+
+    # When no sketch is active
+    assert tools.constrain_collinear(None)["status"] == "no-sketch"
+
+    # In active sketch, Activated() calls Gui.runCommand("Sketcher_ConstrainTangent")
+    sketch = FakeSketch("Sketch")
+    env.begin_sketch_edit(sketch)
+    cmd.Activated()
+    assert ("command", "Sketcher_ConstrainTangent") in env.gui_events
+
+    # Direct fallback with explicit line indices adds Tangent constraint
+    line0 = sketch.addGeometry(FakeLineSegment((0.0, 0.0), (10.0, 0.0)))
+    line1 = sketch.addGeometry(FakeLineSegment((20.0, 0.0), (30.0, 0.0)))
+    result = tools.constrain_collinear(sketch, line1=line0, line2=line1)
+    assert result["status"] == "ok"
+    tangent_constraints = [c for c in sketch.Constraints if c.Type == "Tangent"]
+    assert len(tangent_constraints) == 1
+    assert tangent_constraints[0].First == line0
+    assert tangent_constraints[0].Second == line1
+

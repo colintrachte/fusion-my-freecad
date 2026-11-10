@@ -116,13 +116,13 @@ def prepare(root: Path, version: str, release_date: str) -> list[Path]:
     if update_text_file(readme_path, update_readme):
         changed.append(readme_path)
 
-    install_path = root / "docs/user-guide/INSTALL-FREECAD-ADDON.md"
+    install_path = root / "docs/user-manual/installation.md"
     if update_text_file(
         install_path, lambda text: update_download_references(text, version, install_path)
     ):
         changed.append(install_path)
 
-    changelog_path = root / "CHANGELOG.md"
+    changelog_path = root / "docs/history/changelog.md"
     changelog_heading = f"## {version} — {release_date}"
     if changelog_heading not in changelog_path.read_text(encoding="utf-8"):
 
@@ -139,7 +139,7 @@ def prepare(root: Path, version: str, release_date: str) -> list[Path]:
         update_text_file(changelog_path, add_changelog_section)
         changed.append(changelog_path)
 
-    notes_path = root / "docs" / "release-notes" / f"RELEASE-NOTES-{version}.md"
+    notes_path = root / "docs" / "history" / "release-notes" / f"RELEASE-NOTES-{version}.md"
     notes_path.parent.mkdir(parents=True, exist_ok=True)
     if not notes_path.exists():
         notes_path.write_text(
@@ -150,9 +150,9 @@ def prepare(root: Path, version: str, release_date: str) -> list[Path]:
             f"`FMF-{version}.zip.sha256` from this release. Replace the entire "
             "existing `Mod/FMF` folder; do not merge it with an older version.\n\n"
             "See the [installation guide](https://github.com/colintrachte/"
-            f"FusionMyFreeCAD/blob/v{version}/docs/user-guide/INSTALL-FREECAD-ADDON.md) and "
+            f"FusionMyFreeCAD/blob/v{version}/docs/user-manual/installation.md) and "
             "[full changelog](https://github.com/colintrachte/"
-            f"FusionMyFreeCAD/blob/v{version}/CHANGELOG.md).\n",
+            f"FusionMyFreeCAD/blob/v{version}/docs/history/changelog.md).\n",
             encoding="utf-8",
             newline="\n",
         )
@@ -189,8 +189,8 @@ def main() -> int:
             print(f"  {path.relative_to(ROOT)}")
     else:
         print("Release metadata was already prepared.")
-    print("\nNext: replace every TODO in CHANGELOG.md and the new release-notes file.")
-    print("Then follow RELEASING.md to validate, commit, and upload the draft release.")
+    print("\nNext: replace every TODO in docs/history/changelog.md and the new release-notes file.")
+    print("Then follow docs/dev-manual/releasing.md to validate, commit, and upload the draft release.")
     return 0
 
 

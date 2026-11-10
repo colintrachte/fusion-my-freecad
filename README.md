@@ -12,18 +12,18 @@ format, and everything it changes can be undone from inside FreeCAD.
 
 ## Status
 
-Version **1.9.6** is available from
-[GitHub Releases](https://github.com/colintrachte/FusionMyFreeCAD/releases/tag/v1.9.6) as a
+Version **1.9.7** is available from
+[GitHub Releases](https://github.com/colintrachte/FusionMyFreeCAD/releases/tag/v1.9.7) as a
 self-contained archive. FMF has not yet been submitted to FreeCAD's add-on index;
 catalog publication remains separate work.
 
 ## Install
 
-Download `FMF-1.9.6.zip` from the
-[1.9.6 release](https://github.com/colintrachte/FusionMyFreeCAD/releases/tag/v1.9.6), extract its
+Download `FMF-1.9.7.zip` from the
+[1.9.7 release](https://github.com/colintrachte/FusionMyFreeCAD/releases/tag/v1.9.7), extract its
 top-level `FMF` folder into FreeCAD's user `Mod` directory, and restart FreeCAD. Full
 platform-by-platform steps, verification, update, and removal instructions are in
-[`docs/user-guide/INSTALL-FREECAD-ADDON.md`](docs/user-guide/INSTALL-FREECAD-ADDON.md).
+the [installation guide](docs/user-manual/installation.md).
 
 The archive contains everything needed: the ribbon engine, command search, layouts, shortcuts,
 Smart Dimension settings, the navigation cube, adaptive FREQUENT panels, verification, and
@@ -140,25 +140,22 @@ FreeCAD 1.1.0 or newer, Python 3.11 or newer, as declared in `package.xml`.
 The distributed package is **GPL-3.0-or-later**, because it bundles FreeCAD-Ribbon (GPL-3.0-or-later)
 and SearchBar (LGPL-2.1). FMF's own first-party source is additionally offered under MIT;
 see [`LICENSES/FMF-MIT.txt`](LICENSES/FMF-MIT.txt) and
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+[`docs/legal/third-party-notices.md`](docs/legal/third-party-notices.md).
 
 Installing or updating a user interface does not validate CAD geometry, toolpaths, or manufacturing
 output.
 
 ## Documentation
 
-- [`docs/user-guide/`](docs/user-guide/) — user installation and workflow guides
-- [`docs/dev-guide/`](docs/dev-guide/) — developer, packaging, and release guides
-- [`docs/user-guide/INSTALL-FREECAD-ADDON.md`](docs/user-guide/INSTALL-FREECAD-ADDON.md) — install, verify, update, remove
-- [`docs/dev-guide/DEVELOPMENT-INSTALL.md`](docs/dev-guide/DEVELOPMENT-INSTALL.md) — rebuild and update a local FreeCAD installation from this checkout
-- [`docs/release-notes/`](docs/release-notes/) — versioned release notes
-- [`CHANGELOG.md`](CHANGELOG.md) — user-visible release history
-- [`RELEASING.md`](RELEASING.md) — prepare, validate, build, and upload a release without assistance
-- [`MAINTAINING.md`](MAINTAINING.md) — architecture, change procedures, validation, release checklist
-- [`command-map.md`](command-map.md) — Fusion-to-FreeCAD command and shortcut decisions
-- [`setup-guide.md`](setup-guide.md) — the manual, native-FreeCAD workflow baseline
-- [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — bundled component provenance and local changes
-- [`research/`](research/) — design rationale, source evidence, and independent reviews
+Start with the [`docs/` index](docs/README.md), which separates current manuals from future plans,
+historical records, research, and legal documentation.
+
+- [`docs/user-manual/`](docs/user-manual/) — installation, recovery, and user workflows
+- [`docs/dev-manual/`](docs/dev-manual/) — development, maintenance, validation, and releases
+- [`docs/plans/`](docs/plans/) — active roadmap and proposed future work
+- [`docs/history/`](docs/history/) — changelog, release notes, and completed plans
+- [`docs/docs/research/`](docs/docs/research/) — investigations, evidence, and design explorations
+- [`docs/legal/`](docs/legal/) — bundled-component licensing and provenance
 
 ## Development
 

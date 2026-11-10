@@ -46,7 +46,7 @@ def main() -> None:
         help="JSON emitted by the isolated real-FreeCAD workbench probe",
     )
     parser.add_argument("--check", action="store_true", help="fail if the report is incomplete")
-    parser.add_argument("--out", type=Path, default=ROOT / "docs/dev-guide/workbench-parity.md")
+    parser.add_argument("--out", type=Path, default=ROOT / "docs/dev-manual/workbench-parity.md")
     args = parser.parse_args()
     if args.check:
         report = args.out.read_text("utf-8")

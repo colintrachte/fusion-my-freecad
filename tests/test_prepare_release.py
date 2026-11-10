@@ -32,8 +32,8 @@ def load_validator():
 
 def release_tree(tmp_path: Path) -> Path:
     (tmp_path / "Resources/FMF").mkdir(parents=True)
-    (tmp_path / "docs/user-guide").mkdir(parents=True)
-    (tmp_path / "docs/release-notes").mkdir()
+    (tmp_path / "docs/user-manual").mkdir(parents=True)
+    (tmp_path / "docs/history/release-notes").mkdir(parents=True)
     (tmp_path / "package.xml").write_text(
         "<package>\n  <version>1.2.0</version>\n  <date>2026-08-31</date>\n</package>\n",
         encoding="utf-8",
@@ -52,12 +52,12 @@ def release_tree(tmp_path: Path) -> Path:
         "`FMF-1.1.0.zip` [1.1.0 release](repo/releases/tag/v1.1.0)\n",
         encoding="utf-8",
     )
-    (tmp_path / "docs/user-guide/INSTALL-FREECAD-ADDON.md").write_text(
+    (tmp_path / "docs/user-manual/installation.md").write_text(
         "`FMF-1.1.0.zip` [1.1.0 release](repo/releases/tag/v1.1.0)\n"
         "Version 1.2.0 replaced the retired installer.\n",
         encoding="utf-8",
     )
-    (tmp_path / "CHANGELOG.md").write_text(
+    (tmp_path / "docs/history/changelog.md").write_text(
         "# Changelog\n\n"
         "All notable user-visible changes to FMF are recorded here.\n\n"
         "## 1.2.0 — 2026-08-31\n\nOld changes.\n",
@@ -84,11 +84,11 @@ def test_prepare_updates_current_metadata_and_creates_editable_notes(tmp_path):
     assert "FMF-1.3.0.zip" in readme
     assert "v1.1.0" not in readme
     assert "FusionMyFreeCAD/releases/tag/v1.3.0" in readme
-    install = (root / "docs/user-guide/INSTALL-FREECAD-ADDON.md").read_text(encoding="utf-8")
+    install = (root / "docs/user-manual/installation.md").read_text(encoding="utf-8")
     assert "FMF-1.3.0.zip" in install
     assert "Version 1.2.0 replaced the retired installer." in install
-    assert "## 1.3.0 — 2026-09-01" in (root / "CHANGELOG.md").read_text(encoding="utf-8")
-    notes = (root / "docs/release-notes/RELEASE-NOTES-1.3.0.md").read_text(encoding="utf-8")
+    assert "## 1.3.0 — 2026-09-01" in (root / "docs/history/changelog.md").read_text(encoding="utf-8")
+    notes = (root / "docs/history/release-notes/RELEASE-NOTES-1.3.0.md").read_text(encoding="utf-8")
     assert "TODO" in notes
     assert "colintrachte/FusionMyFreeCAD/blob/v1.3.0" in notes
 
@@ -107,7 +107,7 @@ def test_prepare_rejects_ambiguous_versions(tmp_path, version):
 def test_release_validator_accepts_complete_prepared_tree(tmp_path):
     validator = load_validator()
     root = release_tree(tmp_path)
-    notes = root / "docs/release-notes/RELEASE-NOTES-1.2.0.md"
+    notes = root / "docs/history/release-notes/RELEASE-NOTES-1.2.0.md"
     notes.write_text("# FMF 1.2.0\n\nComplete notes.\n", encoding="utf-8")
 
     validator.validate(root, "1.2.0")
@@ -116,10 +116,10 @@ def test_release_validator_accepts_complete_prepared_tree(tmp_path):
 def test_release_validator_rejects_duplicate_changelog_section(tmp_path):
     validator = load_validator()
     root = release_tree(tmp_path)
-    (root / "docs/release-notes/RELEASE-NOTES-1.2.0.md").write_text(
+    (root / "docs/history/release-notes/RELEASE-NOTES-1.2.0.md").write_text(
         "# FMF 1.2.0\n\nComplete notes.\n", encoding="utf-8"
     )
-    with (root / "CHANGELOG.md").open("a", encoding="utf-8") as changelog:
+    with (root / "docs/history/changelog.md").open("a", encoding="utf-8") as changelog:
         changelog.write("\n## 1.2.0 — duplicate\n")
 
     with pytest.raises(RuntimeError, match="exactly one"):

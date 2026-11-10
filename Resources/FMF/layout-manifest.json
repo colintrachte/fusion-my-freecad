@@ -1,8 +1,9 @@
 {
-  "layoutVersion": "1.9.6",
+  "layoutVersion": "1.9.7",
   "targetFreeCAD": "1.1.x",
   "authoredIcons": [
     "FMF_AddMidline",
+    "FMF_ConstrainCollinear",
     "FMF_ConstrainMidpoint",
     "FMF_CreateSlot",
     "FMF_DatumMidplane",
@@ -21,6 +22,7 @@
   ],
   "primaryCommands": [
     "FMF_AddMidline",
+    "FMF_ConstrainCollinear",
     "FMF_ConstrainMidpoint",
     "FMF_CreateSketch",
     "FMF_CreateSlot",
@@ -1334,6 +1336,12 @@
               "small",
               "Tangent",
               "Constraint_Tangent"
+            ],
+            "FMF_ConstrainCollinear": [
+              "SketcherWorkbench",
+              "small",
+              "Collinear",
+              "FMF_ConstrainCollinear"
             ],
             "Sketcher_ConstrainEqual": [
               "SketcherWorkbench",
