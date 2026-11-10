@@ -1006,6 +1006,63 @@ def clear_internal_face_cache(sketch=None):
     _internal_face_signatures.pop(getattr(sketch, "Name", None), None)
 
 
+def immunize_sketch_internal_faces(sketch_or_vp):
+    """Prevent FreeCAD 1.1 access violations when ray-picking sketch internal faces.
+
+    FreeCAD 1.1's ViewProviderSketch::getElementPicked contains an upstream C++ defect:
+    it binds a temporary std::map returned by value to a reference (auto& elementMap = ...),
+    causing an immediate memory access violation when Coin3D ray-picks pcSketchFaces
+    outside edit mode.
+
+    This helper inserts an SoPickStyle(UNPICKABLE) into pcSketchFacesToggle so Coin3D
+    safely skips pcSketchFaces during ray-picking and mouse hover while preserving
+    visual face rendering and edge/vertex picking.
+    """
+    try:
+        vp = sketch_or_vp
+        if hasattr(sketch_or_vp, "isDerivedFrom") and sketch_or_vp.isDerivedFrom(
+            "Sketcher::SketchObject"
+        ):
+            doc = getattr(sketch_or_vp, "Document", None)
+            if doc and hasattr(Gui, "getDocument"):
+                gui_doc = Gui.getDocument(doc.Name)
+                vp = gui_doc.getObject(sketch_or_vp.Name) if gui_doc else None
+        if vp is None or not hasattr(vp, "RootNode"):
+            return False
+
+        root = vp.RootNode
+        if root is None or not hasattr(root, "getNumChildren"):
+            return False
+
+        toggle = None
+        stack = [root]
+        while stack:
+            node = stack.pop()
+            tname = node.getTypeId().getName().getString() if hasattr(node, "getTypeId") else ""
+            if "SoToggleSwitch" in tname or tname == "ToggleSwitch":
+                toggle = node
+                break
+            if hasattr(node, "getNumChildren"):
+                for i in range(node.getNumChildren()):
+                    stack.append(node.getChild(i))
+
+        if toggle is not None and hasattr(toggle, "getNumChildren"):
+            for i in range(toggle.getNumChildren()):
+                c = toggle.getChild(i)
+                c_name = c.getTypeId().getName().getString() if hasattr(c, "getTypeId") else ""
+                if "PickStyle" in c_name:
+                    return True
+            import pivy.coin as coin
+
+            ps = coin.SoPickStyle()
+            ps.style.setValue(coin.SoPickStyle.UNPICKABLE)
+            toggle.insertChild(ps, 0)
+            return True
+    except Exception:
+        pass
+    return False
+
+
 def repair_sketch_internal_faces(sketch, force=False):
     """Ensure sketch.InternalShape contains all planar faces divided by internal edges.
 
@@ -1088,6 +1145,7 @@ def repair_sketch_internal_faces(sketch, force=False):
             pass
     if name and signature is not None:
         _internal_face_signatures[name] = signature
+    immunize_sketch_internal_faces(sketch)
 
 
 def _edge_key(edge):

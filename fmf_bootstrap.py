@@ -2055,6 +2055,8 @@ class _SketchEditWorkbenchObserver:
             import fmf_sketch_tools
 
             fmf_sketch_tools.repair_sketch_internal_faces(obj)
+            fmf_sketch_tools.immunize_sketch_internal_faces(view_provider)
+            fmf_sketch_tools.immunize_sketch_internal_faces(obj)
         except Exception as error:
             record_startup_failure("rebuild sketch faces after edit", error)
         # Clear whole-sketch selection so multi-region sketches don't trick the user
@@ -2261,7 +2263,14 @@ class _SketchRepairObserver:
                     if sketch_obj and hasattr(sketch_obj, "InternalShape") and is_empty_subs:
                         int_faces = getattr(sketch_obj.InternalShape, "Faces", []) or []
                         if len(int_faces) > 1:
-                            sketch_obj.Visibility = True
+                            shape = getattr(obj, "Shape", None)
+                            solids = (
+                                getattr(shape, "Solids", ())
+                                if shape is not None and not getattr(shape, "isNull", lambda: True)()
+                                else ()
+                            )
+                            if len(solids) == 0:
+                                sketch_obj.Visibility = True
                         elif len(int_faces) == 1:
                             sk_shape = getattr(sketch_obj, "Shape", None)
                             wires = getattr(sk_shape, "Wires", []) or []
