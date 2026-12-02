@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import traceback
 import uuid
+from collections import deque
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from typing import Any
@@ -53,29 +55,175 @@ RUNTIME_MODULES: tuple[str, ...] = (
 USER_ROOT = App.getUserAppDataDir() if App is not None else os.getcwd()
 DIAGNOSTICS_DIR = os.path.join(USER_ROOT, "FMF-Diagnostics")
 LOG_PATH = os.path.join(DIAGNOSTICS_DIR, "events.jsonl")
+DEBUG_LOG_PATH = os.path.join(DIAGNOSTICS_DIR, "debug-errors.jsonl")
 STATUS_PATH = os.path.join(DIAGNOSTICS_DIR, "session-status.json")
+DEBUG_PREF_GROUP = "User parameter:BaseApp/Preferences/Mod/FusionMyFreeCAD"
+DEBUG_PREF_KEY = "DebugLogging"
+DEBUG_ENV_VAR = "FMF_DEBUG_LOG"
+DEBUG_TAIL_LINES = 80
 MAX_LOG_BYTES = 512 * 1024
 MAX_ARCHIVES = 3
 SESSION_ID = uuid.uuid4().hex
 _BUFFERING = False
 _BUFFERED_RECORDS: list[tuple[str, tuple[Any, ...], dict[str, Any]]] = []
+_BREADCRUMBS: deque[dict[str, str]] = deque(maxlen=DEBUG_TAIL_LINES)
+_PREV_EXCEPTHOOK: Any = None
+_DEBUG_HOOK_INSTALLED = False
 
 
 def _diagnostic_time() -> str:
     return datetime.now(UTC).astimezone().isoformat()
 
 
-def _rotate_diagnostics() -> None:
-    if not os.path.isfile(LOG_PATH) or os.path.getsize(LOG_PATH) < MAX_LOG_BYTES:
+def _rotate_file(path: str) -> None:
+    if not os.path.isfile(path) or os.path.getsize(path) < MAX_LOG_BYTES:
         return
-    oldest = f"{LOG_PATH}.{MAX_ARCHIVES}"
+    oldest = f"{path}.{MAX_ARCHIVES}"
     if os.path.exists(oldest):
         os.remove(oldest)
     for index in range(MAX_ARCHIVES - 1, 0, -1):
-        source = f"{LOG_PATH}.{index}"
+        source = f"{path}.{index}"
         if os.path.exists(source):
-            os.replace(source, f"{LOG_PATH}.{index + 1}")
-    os.replace(LOG_PATH, LOG_PATH + ".1")
+            os.replace(source, f"{path}.{index + 1}")
+    os.replace(path, path + ".1")
+
+
+def _rotate_diagnostics() -> None:
+    _rotate_file(LOG_PATH)
+
+
+def is_debug_logging_enabled() -> bool:
+    """Return True only when the user explicitly opts in via env var or FreeCAD preference."""
+    env_val = os.environ.get(DEBUG_ENV_VAR, "").strip().lower()
+    if env_val in {"1", "true", "yes", "on"}:
+        return True
+    if env_val in {"0", "false", "no", "off"}:
+        return False
+    try:
+        if App is not None and hasattr(App, "ParamGet"):
+            return bool(App.ParamGet(DEBUG_PREF_GROUP).GetBool(DEBUG_PREF_KEY, False))
+    except Exception:
+        pass
+    return False
+
+
+def record_breadcrumb(source: str, message: str) -> None:
+    """Append a lightweight recent-activity entry to the in-memory ring buffer."""
+    try:
+        _BREADCRUMBS.append({"at": _diagnostic_time(), "source": source, "message": str(message)})
+    except Exception:
+        pass
+
+
+def _read_widget_tail(widget_name: str, max_lines: int = DEBUG_TAIL_LINES) -> list[str]:
+    """Read the last N lines from a FreeCAD dock widget (e.g. Report view or Python console)."""
+    try:
+        if Gui is None or not hasattr(Gui, "getMainWindow"):
+            return []
+        mw = Gui.getMainWindow()
+        if mw is None or not hasattr(mw, "findChild"):
+            return []
+        from PySide import QtWidgets  # type: ignore[import-not-found]
+
+        for cls in (QtWidgets.QPlainTextEdit, QtWidgets.QTextEdit):
+            widget = mw.findChild(cls, widget_name)
+            if widget is not None and hasattr(widget, "toPlainText"):
+                lines = widget.toPlainText().splitlines()
+                return lines[-max_lines:]
+    except Exception:
+        pass
+    return []
+
+
+def _capture_runtime_context() -> dict[str, Any]:
+    """Collect active workbench, document, and selection summary safely."""
+    ctx: dict[str, Any] = {}
+    try:
+        if Gui is not None and hasattr(Gui, "activeWorkbench"):
+            wb = Gui.activeWorkbench()
+            if wb is not None and hasattr(wb, "name"):
+                ctx["workbench"] = wb.name()
+    except Exception:
+        pass
+    try:
+        if App is not None:
+            doc = getattr(App, "ActiveDocument", None)
+            if doc is not None:
+                ctx["document"] = getattr(doc, "Name", None)
+            if hasattr(App, "Version"):
+                ctx["freeCADVersion"] = list(App.Version())
+    except Exception:
+        pass
+    try:
+        if Gui is not None and hasattr(Gui, "Selection"):
+            sel = Gui.Selection.getSelectionEx()
+            ctx["selection"] = [
+                f"{getattr(item, 'ObjectName', '?')}:{list(getattr(item, 'SubElementNames', ()))}"
+                for item in sel[:10]
+            ]
+    except Exception:
+        pass
+    return ctx
+
+
+def write_debug_error(
+    exc_type: type[BaseException],
+    exc_value: BaseException,
+    exc_tb: Any,
+    source: str = "sys.excepthook",
+) -> None:
+    """Write an uncaught exception, console tails, and breadcrumbs to DEBUG_LOG_PATH."""
+    if not is_debug_logging_enabled():
+        return
+    try:
+        os.makedirs(DIAGNOSTICS_DIR, exist_ok=True)
+        _rotate_file(DEBUG_LOG_PATH)
+        payload = {
+            "at": _diagnostic_time(),
+            "sessionId": SESSION_ID,
+            "source": source,
+            "errorType": getattr(exc_type, "__name__", str(exc_type)),
+            "error": str(exc_value),
+            "traceback": "".join(traceback.format_exception(exc_type, exc_value, exc_tb)),
+            "context": _capture_runtime_context(),
+            "breadcrumbs": list(_BREADCRUMBS),
+            "reportViewTail": _read_widget_tail("Report view"),
+            "pythonConsoleTail": _read_widget_tail("Python console"),
+        }
+        with open(DEBUG_LOG_PATH, "a", encoding="utf-8") as stream:
+            stream.write(json.dumps(payload, default=str, separators=(",", ":")) + "\n")
+    except Exception:
+        pass
+
+
+def _fmf_excepthook(exc_type: type[BaseException], exc_value: BaseException, exc_tb: Any) -> None:
+    write_debug_error(exc_type, exc_value, exc_tb, source="sys.excepthook")
+    if _PREV_EXCEPTHOOK is not None:
+        _PREV_EXCEPTHOOK(exc_type, exc_value, exc_tb)
+
+
+def install_debug_error_logging() -> bool:
+    """Install opt-in sys.excepthook error/console capture. Returns True if active."""
+    global _PREV_EXCEPTHOOK, _DEBUG_HOOK_INSTALLED
+    if not is_debug_logging_enabled():
+        return False
+    if _DEBUG_HOOK_INSTALLED:
+        return True
+    _PREV_EXCEPTHOOK = sys.excepthook
+    sys.excepthook = _fmf_excepthook
+    _DEBUG_HOOK_INSTALLED = True
+    return True
+
+
+def uninstall_debug_error_logging() -> None:
+    """Restore the previous sys.excepthook."""
+    global _PREV_EXCEPTHOOK, _DEBUG_HOOK_INSTALLED
+    if not _DEBUG_HOOK_INSTALLED:
+        return
+    if _PREV_EXCEPTHOOK is not None:
+        sys.excepthook = _PREV_EXCEPTHOOK
+    _PREV_EXCEPTHOOK = None
+    _DEBUG_HOOK_INSTALLED = False
 
 
 def _write_event(level: str, subsystem: str, operation: str, outcome: str, **details: Any) -> None:
@@ -174,6 +322,7 @@ def start_session(enabled: bool, package_version: str, freecad_version: Any) -> 
     global _BUFFERING
     _BUFFERING = True
     _BUFFERED_RECORDS.clear()
+    install_debug_error_logging()
     set_status("starting", enabled=enabled, packageVersion=package_version)
     event(
         "info",
@@ -254,6 +403,7 @@ def log_swallowed(context: str, exc: Exception | None = None) -> None:
     msg = f"FMF: handled failure in {context}"
     if exc is not None:
         msg += f": {exc}"
+    record_breadcrumb("swallowed", msg)
     try:
         if App is not None and hasattr(App, "Console") and hasattr(App.Console, "PrintLog"):
             App.Console.PrintLog(msg + "\n")

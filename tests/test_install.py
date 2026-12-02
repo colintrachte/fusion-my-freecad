@@ -512,6 +512,8 @@ def test_the_recovery_macro_restores_without_the_addon_installed(env, bootstrap,
 
     assert view.GetString("NavigationStyle") == "PreviousStyle"
     assert "AppliedVersion" not in env.param(bootstrap.PREFERENCE_ROOT).GetStrings()
+    assert "InstalledStamp" not in env.param(bootstrap.PREFERENCE_ROOT).GetStrings()
+    assert "Enabled" not in env.param(bootstrap.PREFERENCE_ROOT).GetBools()
     assert not Path(bootstrap.STATE_PATH).exists()
     assert any("FMF restored" in message for message in env.console.messages)
 

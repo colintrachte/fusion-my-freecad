@@ -73,9 +73,18 @@ def main():
         path = os.path.join(USER_ROOT, name)
         if os.path.isfile(path):
             shutil.move(path, os.path.join(removed, name))
-    App.ParamGet("User parameter:BaseApp/Preferences/Mod/FMF").RemString(
-        "AppliedVersion"
-    )
+    fmf_params = App.ParamGet("User parameter:BaseApp/Preferences/Mod/FMF")
+    fmf_params.RemString("AppliedVersion")
+    fmf_params.RemString("InstalledStamp")
+    fmf_params.RemBool("Enabled")
+
+    wb_group = App.ParamGet("User parameter:BaseApp/Preferences/Workbenches")
+    disabled = [
+        item.strip()
+        for item in wb_group.GetString("Disabled", "").split(",")
+        if item.strip() and not item.strip().startswith("FMF")
+    ]
+    wb_group.SetString("Disabled", ",".join(disabled))
     App.saveParameter()
 
     App.Console.PrintMessage(

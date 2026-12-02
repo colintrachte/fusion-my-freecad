@@ -91,6 +91,13 @@ def _read_package_version():
 PACKAGE_VERSION = _read_package_version()
 
 
+def _addon_stamp():
+    try:
+        return "{}:{}".format(PACKAGE_VERSION, os.path.getmtime(PACKAGE_PATH))
+    except OSError:
+        return PACKAGE_VERSION
+
+
 _ribbon_action_bindings = None
 _native_action_registry = None
 _native_toolbar_visibility = None
@@ -222,6 +229,17 @@ def _on_addon_directory_changed(_path=""):
     _addon_recovery_started = True
     try:
         disable()
+        if not os.path.isdir(ADDON_ROOT):
+            preferences = App.ParamGet(PREFERENCE_ROOT)
+            preferences.RemBool("Enabled")
+            preferences.RemString("InstalledStamp")
+            group = App.ParamGet(WORKBENCH_PREFERENCE_ROOT)
+            disabled = _workbench_list(group.GetString("Disabled", ""))
+            owned = tuple(OWNED_TO_NATIVE_WORKBENCH)
+            if any(workbench in disabled for workbench in owned):
+                disabled = [workbench for workbench in disabled if workbench not in owned]
+                _write_workbench_list(group, "Disabled", disabled)
+            App.saveParameter()
         restore_native_toolbar_visibility()
         _restore_native_ui_now()
     except Exception as error:
@@ -1193,6 +1211,7 @@ def prepare():
         }
     )
     write_state(state)
+    App.ParamGet(PREFERENCE_ROOT).SetString("InstalledStamp", _addon_stamp())
     return outcome
 
 
@@ -1263,6 +1282,7 @@ def restore():
     # Restoring the old profile must not let the next startup silently enable
     # FMF again while the add-on remains installed.
     App.ParamGet(PREFERENCE_ROOT).SetBool("Enabled", False)
+    App.ParamGet(PREFERENCE_ROOT).SetString("InstalledStamp", _addon_stamp())
     App.saveParameter()
     backup_root = source.get("backupRoot") or BACKUP_ROOT
     removed = os.path.join(backup_root, "removed-" + _timestamp())
@@ -1321,6 +1341,25 @@ def restore():
         problems.append("Native toolbars: {}".format(error))
 
     return removed, problems
+
+
+def _reconcile_reinstall():
+    """Reset to enabled if the add-on folder was reinstalled or updated."""
+    preferences = App.ParamGet(PREFERENCE_ROOT)
+    if preferences.GetBool("Enabled", True):
+        return
+    current_stamp = _addon_stamp()
+    saved_stamp = preferences.GetString("InstalledStamp", "")
+    if not saved_stamp or saved_stamp != current_stamp:
+        preferences.SetBool("Enabled", True)
+        preferences.SetString("InstalledStamp", current_stamp)
+        group = App.ParamGet(WORKBENCH_PREFERENCE_ROOT)
+        disabled = _workbench_list(group.GetString("Disabled", ""))
+        owned = tuple(OWNED_TO_NATIVE_WORKBENCH)
+        if any(workbench in disabled for workbench in owned):
+            disabled = [workbench for workbench in disabled if workbench not in owned]
+            _write_workbench_list(group, "Disabled", disabled)
+        App.saveParameter()
 
 
 def is_enabled():
@@ -1573,6 +1612,7 @@ def disable():
     preferences = App.ParamGet(PREFERENCE_ROOT)
     preferences.RemString("AppliedVersion")
     preferences.SetBool("Enabled", False)
+    preferences.SetString("InstalledStamp", _addon_stamp())
     _set_searchbar_service(False)
     dispose_ribbon_action_bindings()
     set_owned_workbench_visibility(False)
@@ -2327,11 +2367,8 @@ class _SketchRepairObserver:
                         int_faces = getattr(sketch_obj.InternalShape, "Faces", []) or []
                         if len(int_faces) > 1:
                             shape = getattr(obj, "Shape", None)
-                            solids = (
-                                getattr(shape, "Solids", ())
-                                if shape is not None and not getattr(shape, "isNull", lambda: True)()
-                                else ()
-                            )
+                            is_null = getattr(shape, "isNull", lambda: True)()
+                            solids = getattr(shape, "Solids", ()) if shape and not is_null else ()
                             if len(solids) == 0:
                                 sketch_obj.Visibility = True
                         elif len(int_faces) == 1:
@@ -3477,6 +3514,7 @@ def start():
     import fmf_common as diagnostics
 
     _migrate_previous_brand_data()
+    _reconcile_reinstall()
     clear_startup_failures()
     register_lifecycle_commands()
     register_preferences_page()

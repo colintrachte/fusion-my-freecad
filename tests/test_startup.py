@@ -551,6 +551,7 @@ def test_ribbon_family_switch_hides_only_the_corresponding_four_tabs(env, bootst
 
 def test_disabled_startup_registers_only_lifecycle_commands(env, bootstrap, monkeypatch):
     env.param(bootstrap.PREFERENCE_ROOT).SetBool("Enabled", False)
+    env.param(bootstrap.PREFERENCE_ROOT).SetString("InstalledStamp", bootstrap._addon_stamp())
     calls = []
     monkeypatch.setattr(bootstrap, "prepare", lambda: calls.append("prepare"))
     monkeypatch.setattr(bootstrap, "run_runtime", lambda: calls.append("runtime"))
@@ -570,6 +571,22 @@ def test_disabled_startup_registers_only_lifecycle_commands(env, bootstrap, monk
     assert calls == []
     assert env.selection_observers == []
     assert env.document_observers == []
+
+
+def test_reinstall_resets_stale_disabled_state_to_enabled(env, bootstrap, monkeypatch):
+    env.param(bootstrap.PREFERENCE_ROOT).SetBool("Enabled", False)
+    env.param(bootstrap.PREFERENCE_ROOT).SetString("InstalledStamp", "stale-stamp")
+    calls = []
+    monkeypatch.setattr(bootstrap, "prepare", lambda: calls.append("prepare"))
+    monkeypatch.setattr(bootstrap, "run_runtime", lambda: calls.append("runtime"))
+    monkeypatch.setattr(bootstrap, "load_vendor", lambda *args: calls.append(args[0]))
+    monkeypatch.setattr(bootstrap, "defer_ui_mode_sync", lambda: None)
+    monkeypatch.setattr(bootstrap, "register_startup_validation", lambda: None)
+
+    _run_init_gui(env, bootstrap, monkeypatch, stub_vendors=False)
+
+    assert env.param(bootstrap.PREFERENCE_ROOT).GetBool("Enabled") is True
+    assert "prepare" in calls
 
 
 def test_activation_preference_observer_is_installed_once_and_detached_on_shutdown(env, bootstrap):
