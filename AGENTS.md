@@ -1,5 +1,15 @@
 # Agent Workspace Guidelines for FMF
 
+## PMT task workflow
+
+- When you create a task or update a draft to `Ready`, choose the best-fitting existing
+  board category and place the task there.
+- When you start working on a task, set its status to `In Progress`.
+- When you believe the work is complete and the project's checks for handoff are met, set
+  its status to `Verification`. Then post a short `AI:` comment in the task's **Comments**
+  thread with the verification steps and expected results. Humans can reply in that
+  thread with any issues they find.
+
 ## Version Authority
 - **Never increment or otherwise change FMF's main project/release version without the
   user's explicit prior approval.** The current 1.9.0 version is accepted and must not be rolled

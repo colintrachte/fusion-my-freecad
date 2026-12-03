@@ -16,6 +16,8 @@ The product contract is `docs/dev-manual/current-feature-contract.md`; this file
 
 Multi-model work follows `docs/dev-manual/ai-harness.md` and `docs/plans/roadmap.md`.
 
+For PMT tasks, follow the [PMT task workflow](AGENTS.md#pmt-task-workflow).
+
 ---
 
 ## 0. Project Context (read first)
