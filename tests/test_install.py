@@ -3,9 +3,110 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
 from pathlib import Path
+from textwrap import dedent
 
 import pytest
+
+
+@pytest.mark.parametrize("install_case", ["success", "invalid archive", "failed replacement"])
+def test_dev_installer_uses_the_built_archive_and_protects_previous_install(
+    tmp_path, repo_root, install_case
+):
+    powershell = shutil.which("pwsh") or shutil.which("powershell")
+    if powershell is None:
+        pytest.skip("PowerShell is required to run the development installer")
+
+    tools_dir = tmp_path / "tools"
+    tools_dir.mkdir()
+    script = shutil.copyfile(repo_root / "tools" / "install-dev.ps1", tools_dir / "install-dev.ps1")
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    built = dist / "FMF-1.0.0.zip"
+    newer = dist / "FMF-2.0.0.zip"
+    for archive in (built, newer):
+        with zipfile.ZipFile(archive, "w") as payload:
+            payload.writestr("FMF/InitGui.py", archive.name)
+            if archive == newer or install_case != "invalid archive":
+                payload.writestr("FMF/package.xml", "<package/>")
+    os.utime(built, (1_700_000_000, 1_700_000_000))
+    (tools_dir / "build_addon_package.py").write_text(
+        "import sys\n"
+        "from pathlib import Path\n"
+        "assert sys.argv[1:] == ['--development', '--print-path']\n"
+        "print(Path(__file__).resolve().parents[1] / 'dist/FMF-1.0.0.zip')\n",
+        encoding="utf-8",
+    )
+
+    mod = tmp_path / "FreeCAD profile" / "Mod"
+    installed = mod / "FMF"
+    installed.mkdir(parents=True)
+    entry = installed / "InitGui.py"
+    entry.write_text("previous installation", encoding="utf-8")
+    if install_case == "failed replacement":
+        # Remove the staged candidate after validation to simulate a failed rename.
+        launcher = tmp_path / "fail-swap.ps1"
+        launcher.write_text(
+            dedent(r"""
+                param([string]$ModDir, [string]$Python)
+                function Test-Path {
+                    param([string]$LiteralPath, [string]$PathType = 'Any', [string]$Path)
+                    if ($Path) { return Microsoft.PowerShell.Management\Test-Path -Path $Path }
+                    $result = Microsoft.PowerShell.Management\Test-Path `
+                        -LiteralPath $LiteralPath -PathType $PathType
+                    if ($result -and [IO.Path]::GetFileName($LiteralPath) -eq 'package.xml') {
+                        $candidate = Split-Path -Parent $LiteralPath
+                        [IO.File]::Delete((Join-Path $candidate 'InitGui.py'))
+                        [IO.File]::Delete($LiteralPath)
+                        [IO.Directory]::Delete($candidate)
+                        Write-Host 'Removed the staged candidate after validation'
+                    }
+                    return $result
+                }
+                & (Join-Path $PSScriptRoot 'tools/install-dev.ps1') -ModDir $ModDir -Python $Python
+            """),
+            encoding="utf-8",
+        )
+        script = launcher
+
+    result = subprocess.run(
+        [
+            powershell,
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-File",
+            str(script),
+            "-ModDir",
+            str(mod),
+            "-Python",
+            sys.executable,
+        ],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+    )
+    if install_case == "success":
+        assert result.returncode == 0, result.stderr
+        assert entry.read_text(encoding="utf-8") == built.name
+    else:
+        assert result.returncode != 0, result.stdout
+        if install_case == "invalid archive":
+            assert "missing FMF/package.xml" in result.stderr
+        else:
+            assert "Removed the staged candidate after validation" in result.stdout, result.stderr
+        assert entry.read_text(encoding="utf-8") == "previous installation"
+        assert not (tmp_path / ".install-dev.local.json").exists()
+    assert list(mod.iterdir()) == [installed]
 
 
 def test_first_install_generates_a_valid_ribbon(env, bootstrap):

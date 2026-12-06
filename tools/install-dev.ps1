@@ -3,9 +3,9 @@
     Build FMF and install it into a FreeCAD Mod directory.
 
 .DESCRIPTION
-    Builds a fresh release archive (unless -NoBuild), removes any existing
-    <ModDir>\FMF, then extracts the archive there so the add-on lands
-    at <ModDir>\FMF (never one level too deep). Restart FreeCAD after.
+    Builds a fresh development archive (unless -NoBuild), extracts and checks it
+    in a staging directory, and swaps it into <ModDir>\FMF. Restores the old
+    installation if the replacement fails. Restart FreeCAD after.
 
     Resolving the Mod directory, in order:
       1. -ModDir on the command line (also saved for next time).
@@ -23,6 +23,9 @@
 .PARAMETER NoBuild
     Install the newest existing dist\FMF-*.zip without rebuilding.
 
+.PARAMETER Python
+    Python command or executable path for building. Defaults to python on PATH.
+
 .PARAMETER List
     Show the saved config and every autodetected candidate, then exit.
 
@@ -39,6 +42,7 @@
 [CmdletBinding()]
 param(
     [string]$ModDir,
+    [string]$Python = 'python',
     [switch]$NoBuild,
     [switch]$List,
     [switch]$Reset
@@ -174,34 +178,74 @@ then re-run:  .\tools\install-dev.ps1 -ModDir "<that path>"
     }
 }
 
-$ModDir = [System.Environment]::ExpandEnvironmentVariables($ModDir)
-if ((Get-SavedModDir) -ne $ModDir) { Save-ModDir $ModDir }
+$ModDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(
+    [System.Environment]::ExpandEnvironmentVariables($ModDir))
 
 # --- build -------------------------------------------------------------------
 if (-not $NoBuild) {
-    Write-Host "Building the release archive..." -ForegroundColor Cyan
-    & python (Join-Path $repo 'tools/build_addon_package.py')
+    $pythonCommand = Get-Command -Name $Python -CommandType Application -ErrorAction Stop |
+        Select-Object -First 1
+    Write-Host "Building the development archive..." -ForegroundColor Cyan
+    $archivePath = & $pythonCommand.Source (Join-Path $repo 'tools/build_addon_package.py') `
+        --development --print-path
     if ($LASTEXITCODE -ne 0) { throw "build_addon_package.py failed" }
+    $zip = Get-Item -LiteralPath $archivePath
 }
-
-$zip = Get-ChildItem (Join-Path $repo 'dist') -Filter 'FMF-*.zip' -ErrorAction SilentlyContinue |
-    Sort-Object LastWriteTime -Descending | Select-Object -First 1
-if (-not $zip) { throw "No dist\FMF-*.zip found. Build first (drop -NoBuild)." }
+else {
+    $zip = Get-ChildItem -LiteralPath (Join-Path $repo 'dist') -Filter 'FMF-*.zip' -File `
+        -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (-not $zip) { throw "No dist\FMF-*.zip found. Build first (drop -NoBuild)." }
+}
 
 # --- install ---------------------------------------------------------------
-New-Item -ItemType Directory -Force -Path $ModDir | Out-Null
+[System.IO.Directory]::CreateDirectory($ModDir) | Out-Null
 $target = Join-Path $ModDir 'FMF'
+$stage = Join-Path $ModDir ('.fmf-install-' + [guid]::NewGuid().ToString('N'))
+$extracted = Join-Path $stage 'new'
+$candidate = Join-Path $extracted 'FMF'
+$previous = Join-Path $stage 'previous'
+$preserveStage = $false
 
-if (Test-Path $target) {
-    Write-Host "Removing old $target" -ForegroundColor DarkGray
-    Remove-Item -Recurse -Force $target
+[System.IO.Directory]::CreateDirectory($stage) | Out-Null
+try {
+    Write-Host "Staging $($zip.Name)" -ForegroundColor Cyan
+    Expand-Archive -LiteralPath $zip.FullName -DestinationPath $extracted
+
+    foreach ($required in @('InitGui.py', 'package.xml')) {
+        if (-not (Test-Path -LiteralPath (Join-Path $candidate $required) -PathType Leaf)) {
+            throw "Install archive is missing FMF/$required."
+        }
+    }
+
+    $hadPrevious = Test-Path -LiteralPath $target
+    if ($hadPrevious) {
+        [System.IO.Directory]::Move($target, $previous)
+    }
+    try {
+        [System.IO.Directory]::Move($candidate, $target)
+    }
+    catch {
+        $installError = $_
+        if ($hadPrevious) {
+            try { [System.IO.Directory]::Move($previous, $target) }
+            catch {
+                $preserveStage = $true
+                throw "Install failed ($installError). Restore $previous to $target manually."
+            }
+        }
+        throw $installError
+    }
+}
+finally {
+    if (-not $preserveStage) {
+        try { Remove-Item -LiteralPath $stage -Recurse -Force }
+        catch { Write-Warning "Could not remove staging directory $stage. $_" }
+    }
 }
 
-Write-Host "Extracting $($zip.Name) into $ModDir" -ForegroundColor Cyan
-Expand-Archive -Path $zip.FullName -DestinationPath $ModDir -Force
-
-if (-not (Test-Path (Join-Path $target 'InitGui.py'))) {
-    throw "Install looks wrong: $target\InitGui.py is missing."
+if ((Get-SavedModDir) -ne $ModDir) {
+    try { Save-ModDir $ModDir }
+    catch { Write-Warning "FMF was installed, but the profile path could not be saved. $_" }
 }
 Write-Host "Installed FMF to $target" -ForegroundColor Green
 Write-Host "Restart FreeCAD to load it." -ForegroundColor Green

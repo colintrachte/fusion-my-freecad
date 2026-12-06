@@ -20,6 +20,7 @@ uploads a **draft** release. Nothing becomes public until you review the draft a
 
 ## 1. Prepare the release
 
+Obtain explicit approval for the new FMF version before running the preparation command.
 Start from `main` after all intended changes are committed or safely set aside. Confirm
 `git status --short` shows no unexpected files, then run:
 
@@ -33,8 +34,8 @@ versions, the current download links, and the release date. It also creates:
 - a new section at the top of `docs/history/changelog.md`;
 - `docs/history/release-notes/RELEASE-NOTES-1.3.0.md` for the text shown on GitHub.
 
-Open those two files and replace every `TODO` with plain-language changes, fixes, and any upgrade
-warning. Do not move old release notes into the new file; they remain historical records.
+Complete the new changelog section and release-notes file with plain-language changes, fixes, and
+any upgrade warning. Historical release notes stay with their original releases.
 
 ## 2. Validate the exact release candidate
 
@@ -43,6 +44,9 @@ Run the automated checks and build locally:
 ```powershell
 ruff check .
 ruff format --check .
+ruff check --isolated --select F821 --exclude '*.pyi' --exclude '*_ui.py' bundled-addons/
+python tools/check_repository_privacy.py
+python tools/check_ribbon_transition_contract.py
 python -m pytest tests -q
 python tools/validate_layout_contracts.py
 python tools/validate_release_metadata.py 1.3.0
@@ -63,7 +67,7 @@ Inspect the ZIP before continuing. It must contain one top-level `FMF` folder, w
 
 ## 3. Commit and push
 
-Review the diff, then commit and push the prepared release candidate:
+Review the diff and commit the prepared release candidate. Push when explicitly authorized:
 
 ```powershell
 git diff --check
@@ -82,8 +86,9 @@ from the committed source.
 2. Choose **Actions → Build and upload draft release → Run workflow**.
 3. Leave the branch set to `main`, enter the version without `v` (for example `1.3.0`), and run it.
 4. Open the completed run. Its summary links to the draft release.
-5. Download the ZIP and checksum once, and inspect the release notes and filename.
-6. Click **Edit**, then **Publish release** when everything is correct.
+5. Download the ZIP and checksum once. Verify the filenames, checksum, archive structure, release
+   title and notes, and a clean installation with **Verify FMF**.
+6. After explicit publication approval, click **Edit**, then **Publish release**.
 
 The workflow refuses to release from another branch, a mismatched version, missing or unfinished
 release notes, failed lint/format/tests, or an invalid archive. It creates tag `v1.3.0` at the exact
@@ -96,7 +101,7 @@ commit it built and uploads both release files.
 - **The workflow cannot create the release:** confirm **Settings → Actions → General → Workflow
   permissions** permits write access.
 - **A draft was created but needs changes:** leave it unpublished while you correct the source.
-  Delete that draft and its tag in GitHub before rerunning the same version. Deleting published
-  releases or tags is a deliberate maintainer action; never overwrite a public release asset.
+  Obtain explicit approval before deleting the draft or its tag and rerunning the same version.
+  For a published release, prepare a new approved version.
 - **The version is wrong:** do not edit generated ZIP filenames. Correct the committed metadata by
   rerunning `prepare_release.py` with the intended version, then rebuild.

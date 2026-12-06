@@ -18,41 +18,53 @@ def package_version(root: Path) -> str:
     return version.strip()
 
 
-def validate(root: Path, version: str) -> None:
+def release_notes_path(root: Path, version: str) -> Path:
+    return root / "docs" / "history" / "release-notes" / f"RELEASE-NOTES-{version}.md"
+
+
+def validate(root: Path, version: str) -> Path:
     if not VERSION_PATTERN.fullmatch(version):
         raise ValueError("Version must use X.Y.Z form without a leading v")
     packaged = package_version(root)
     if packaged != version:
         raise RuntimeError(f"Workflow version {version!r} does not match package.xml {packaged!r}")
 
-    notes = root / "docs" / "history" / "release-notes" / f"RELEASE-NOTES-{version}.md"
+    notes = release_notes_path(root, version)
     if not notes.is_file():
         raise RuntimeError(f"Missing {notes.relative_to(root)}")
     if "TODO" in notes.read_text(encoding="utf-8"):
         raise RuntimeError(f"Finish the TODO in {notes.relative_to(root)} before releasing")
 
     changelog = (root / "docs/history/changelog.md").read_text(encoding="utf-8")
-    heading = re.compile(rf"^## {re.escape(version)}(?:\s|$)", re.MULTILINE)
-    count = len(heading.findall(changelog))
-    if count != 1:
+    sections = re.split(r"^##[ \t]+", changelog, flags=re.MULTILINE)[1:]
+    heading = re.compile(rf"^{re.escape(version)}(?:\s|$)")
+    matching = [section for section in sections if heading.match(section)]
+    if len(matching) != 1:
         raise RuntimeError(
-            f"docs/history/changelog.md must have exactly one {version} section; found {count}"
+            f"docs/history/changelog.md must have exactly one {version} section; "
+            f"found {len(matching)}"
         )
-    if "TODO" in changelog:
-        raise RuntimeError("Finish every docs/history/changelog.md TODO before releasing")
+    if "TODO" in matching[0]:
+        raise RuntimeError(f"Finish the {version} changelog TODO before releasing")
+    return notes
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("version", help="Release version in X.Y.Z form")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--print-notes-path", action="store_true", help="Print the validated path")
     args = parser.parse_args()
+    root = args.root.resolve()
     try:
-        validate(args.root.resolve(), args.version)
+        notes = validate(root, args.version)
     except (OSError, ET.ParseError, RuntimeError, ValueError) as error:
         print(f"ERROR: {error}")
         return 1
-    print(f"Release metadata is complete for {args.version}.")
+    if args.print_notes_path:
+        print(notes.relative_to(root).as_posix())
+    else:
+        print(f"Release metadata is complete for {args.version}.")
     return 0
 
 

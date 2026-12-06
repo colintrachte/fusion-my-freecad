@@ -12,6 +12,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from tools.build_addon_package import package_bytes, package_sources
+from tools.validate_release_metadata import package_version
+
 ROOT = Path(__file__).resolve().parent
 
 
@@ -19,36 +22,13 @@ def main() -> int:
     result = subprocess.run(
         [sys.executable, "-m", "pytest", str(ROOT / "tests"), "-q"],
         cwd=str(ROOT),
+        stdin=subprocess.DEVNULL,
     )
     if result.returncode != 0:
         return result.returncode
 
-    if str(ROOT) not in sys.path:
-        sys.path.insert(0, str(ROOT))
-    from fmf_common import RUNTIME_MODULES
-
-    package_files = [ROOT / name for name in RUNTIME_MODULES]
-    package_files.extend(
-        [
-            ROOT / "package.xml",
-            ROOT / "LICENSE",
-            ROOT / "docs/legal/third-party-notices.md",
-        ]
-    )
-    package_files.extend(
-        path
-        for package_root in (ROOT / "Resources", ROOT / "bundled-addons")
-        for path in package_root.rglob("*")
-        if path.is_file()
-        and "__pycache__" not in path.parts
-        and path.suffix not in {".pyc", ".pyo"}
-    )
-    total = sum(path.stat().st_size for path in package_files)
-    version = next(
-        line.split(">")[1].split("<")[0]
-        for line in (ROOT / "package.xml").read_text(encoding="utf-8").splitlines()
-        if "<version>" in line
-    )
+    total = sum(len(package_bytes(path)) for path in package_sources(development=True))
+    version = package_version(ROOT)
     print(
         "VALID: self-contained add-on {}; {:.1f} MiB unpacked".format(version, total / 1024 / 1024)
     )

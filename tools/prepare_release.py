@@ -4,11 +4,15 @@ from __future__ import annotations
 
 import argparse
 import re
+import sys
 from datetime import date
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION_PATTERN = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.validate_release_metadata import VERSION_PATTERN, release_notes_path  # noqa: E402
 
 
 def replace_once(text: str, pattern: str, replacement: str, label: str) -> str:
@@ -25,14 +29,6 @@ def update_text_file(path: Path, transform) -> bool:
         return False
     path.write_text(updated, encoding="utf-8", newline="\n")
     return True
-
-
-def current_version(root: Path) -> str:
-    package = (root / "package.xml").read_text(encoding="utf-8")
-    match = re.search(r"<version>([^<]+)</version>", package)
-    if not match:
-        raise RuntimeError("package.xml does not contain a version")
-    return match.group(1).strip()
 
 
 def prepare(root: Path, version: str, release_date: str) -> list[Path]:
@@ -139,7 +135,7 @@ def prepare(root: Path, version: str, release_date: str) -> list[Path]:
         update_text_file(changelog_path, add_changelog_section)
         changed.append(changelog_path)
 
-    notes_path = root / "docs" / "history" / "release-notes" / f"RELEASE-NOTES-{version}.md"
+    notes_path = release_notes_path(root, version)
     notes_path.parent.mkdir(parents=True, exist_ok=True)
     if not notes_path.exists():
         notes_path.write_text(
@@ -189,8 +185,8 @@ def main() -> int:
             print(f"  {path.relative_to(ROOT)}")
     else:
         print("Release metadata was already prepared.")
-    print("\nNext: replace every TODO in docs/history/changelog.md and the new release-notes file.")
-    print("Then follow docs/dev-manual/releasing.md to validate, commit, and upload the draft release.")
+    print("\nNext: finish the new changelog section and release notes.")
+    print("Then follow docs/dev-manual/releasing.md to validate and upload the draft release.")
     return 0
 
 

@@ -17,8 +17,9 @@
 - Do not commit `ai_poop/` to user-facing git releases; it is ignored in `.gitignore`.
 
 ## Local Environment Pointers
-- **Python for tests:** `C:\Program Files\Python313\python.exe`
-- **Pytest:** `& "C:\Program Files\Python313\python.exe" -m pytest`
+- **Python for tests:** Use `Get-Command python -All` to find an installed interpreter. Prefer the
+  Python versions in `.github/workflows/ci.yml` when available.
+- **Pytest:** `python -m pytest`, or invoke the selected interpreter by its full path.
 - **FreeCAD 1.1 Executables:** Locate the active installation with `Get-Command freecad.exe,
   freecadcmd.exe` or use its actual install directory. Do not assume `C:\Program Files\FreeCAD 1.1`;
   that path is not present on every development machine.

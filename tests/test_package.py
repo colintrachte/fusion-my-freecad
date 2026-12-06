@@ -10,6 +10,7 @@ import sys
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fake_freecad import ROOT, _import_module
@@ -22,6 +23,9 @@ from validate_layout_contracts import (
     validate as validate_layout_contracts,
 )
 
+from tools import build_addon_package as builder
+from tools.check_repository_privacy import tracked_files
+
 NAMESPACE = {"p": "https://wiki.freecad.org/Package_Metadata"}
 RESOURCES = ROOT / "Resources" / "FMF"
 BUNDLED = ROOT / "bundled-addons"
@@ -30,6 +34,11 @@ BUNDLED = ROOT / "bundled-addons"
 @pytest.fixture(scope="module")
 def package():
     return ET.parse(ROOT / "package.xml").getroot()
+
+
+@pytest.fixture(scope="module")
+def repository_files():
+    return [path for path in tracked_files(ROOT) if path.is_file()]
 
 
 # ---------------------------------------------------------------------------
@@ -122,29 +131,23 @@ def test_runtime_local_imports_are_declared_for_packaging():
     )
 
 
-def test_every_python_file_compiles():
-    skipped = {"vendor", "__pycache__", ".git"}
-    for path in ROOT.rglob("*.py"):
-        if skipped.intersection(path.parts):
-            continue
-        compile(path.read_text(encoding="utf-8-sig"), str(path), "exec")
+def test_every_python_file_compiles(repository_files):
+    for path in repository_files:
+        if path.suffix == ".py" and path.relative_to(ROOT).parts[0] != "vendor":
+            compile(path.read_text(encoding="utf-8-sig"), str(path), "exec")
 
 
-def test_owned_paths_and_python_identifiers_use_fmf_branding():
-    import ast
-
-    excluded = {".git", "ai_poop", "dist", "tmp", "tmp_test", "__pycache__"}
+def test_owned_paths_and_python_identifiers_use_fmf_branding(repository_files):
+    relative_paths = {path.relative_to(ROOT) for path in repository_files}
+    relative_paths.update(parent for path in relative_paths.copy() for parent in path.parents)
     branded_paths = [
-        path.relative_to(ROOT).as_posix()
-        for path in ROOT.rglob("*")
-        if not excluded.intersection(path.relative_to(ROOT).parts)
-        and "fusion" in path.name.casefold()
+        path.as_posix() for path in sorted(relative_paths) if "fusion" in path.name.casefold()
     ]
     assert branded_paths == []
 
     branded_identifiers = []
-    for path in ROOT.rglob("*.py"):
-        if excluded.intersection(path.relative_to(ROOT).parts) or "vendor" in path.parts:
+    for path in repository_files:
+        if path.suffix != ".py" or path.relative_to(ROOT).parts[0] == "vendor":
             continue
         tree = ast.parse(path.read_text(encoding="utf-8-sig"), str(path))
         for node in ast.walk(tree):
@@ -194,11 +197,6 @@ def test_bundled_ribbon_workbench_activation_preserves_transition_synchronizatio
     }
 
     user_change = methods["onUserChangedWorkbench"]
-    assert user_change.count("Gui.activateWorkbench(") == 1
-    assert "self._fmfProgrammaticTabChange" in user_change
-    assert "self.onWbActivated(" not in user_change
-    assert "self.ApplicationMenus(" not in user_change
-    assert "self.buildPanels(" not in user_change
     assert "self.hideClassicToolbars()" in user_change
     assert "if tooltipStyle not in styleSheet:" in methods["onWbActivated"]
     assert "self._applicationMenu = ApplictionMenu" in methods["ApplicationMenus"]
@@ -629,27 +627,30 @@ def test_ribbon_surfaces_overflow_commands_at_declared_width_tiers():
     assert 'Dict.get("authoritativeWorkbenches", [])' in source
 
 
-def test_runtime_resize_does_not_replace_ribbon_panels():
+def test_ribbon_panel_replacement_removes_all_old_aliases():
     source = (BUNDLED / "FreeCAD-Ribbon" / "FCBinding.py").read_text("utf-8")
-    tree = ast.parse(source)
-    methods = {
-        node.name: ast.get_source_segment(source, node)
-        for node in ast.walk(tree)
-        if isinstance(node, ast.FunctionDef)
-        and node.name in {"_fmfReplacePanel", "resizeEvent", "_resetOnePanel"}
-    }
-
-    replacement = methods["_fmfReplacePanel"]
-    assert "if candidate is panel:" in replacement
-    assert "category._panels.pop(key, None)" in replacement
-    assert "category._panels[replacement.objectName()] = replacement" in replacement
-    assert "panel.deleteLater()" in replacement
-    assert "QTimer.singleShot" not in methods["resizeEvent"]
-    assert (
-        "self._fmfReplacePanel(self.currentCategory(), panel, replacement)"
-        in methods["_resetOnePanel"]
+    method = next(
+        node
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.FunctionDef) and node.name == "_fmfReplacePanel"
     )
-    assert "category._panels[replacement.title()]" not in source
+    namespace = {}
+    exec(compile(ast.Module(body=[method], type_ignores=[]), "FCBinding.py", "exec"), namespace)
+
+    events = []
+    old = SimpleNamespace(
+        close=lambda: events.append("close"), deleteLater=lambda: events.append("delete")
+    )
+    replacement = SimpleNamespace(objectName=lambda: "panel", title=lambda: "Display title")
+    unrelated = object()
+    category = SimpleNamespace(
+        _panels={"panel": old, "old alias": old, "other": unrelated},
+        replaceWidget=lambda before, after: events.append((before, after)),
+    )
+
+    assert namespace[method.name](None, category, old, replacement) is replacement
+    assert category._panels == {"panel": replacement, "other": unrelated}
+    assert events == [(old, replacement), "close", "delete"]
 
 
 def test_ribbon_transition_contract_rejects_the_known_regressions():
@@ -657,20 +658,26 @@ def test_ribbon_transition_contract_rejects_the_known_regressions():
 
     source = (BUNDLED / "FreeCAD-Ribbon" / "FCBinding.py").read_text("utf-8")
     bootstrap_source = (ROOT / "fmf_bootstrap.py").read_text("utf-8")
-    validate(source, bootstrap_source)
+    validate(source.replace("Gui.activateWorkbench(", "Gui.activateWorkbench ("), bootstrap_source)
 
     reentrant_tab = source.replace(
         "        self.hideClassicToolbars()\n        self.TabChanged.emit()",
-        "        self.onWbActivated()\n        self.hideClassicToolbars()\n"
+        "        self.onWbActivated ()\n        self.hideClassicToolbars()\n"
         "        self.TabChanged.emit()",
         1,
     )
     with pytest.raises(RuntimeError, match="transition rebuild work"):
         validate(reentrant_tab, bootstrap_source)
 
+    inverted_guard = source.replace(
+        "or self._fmfProgrammaticTabChange:", "or not self._fmfProgrammaticTabChange:", 1
+    )
+    with pytest.raises(RuntimeError, match="programmatic tab changes are not guarded"):
+        validate(inverted_guard, bootstrap_source)
+
     observer_activation = bootstrap_source.replace(
         '        show_ribbon_context("FMFSketchWorkbench")',
-        '        Gui.activateWorkbench("FMFSketchWorkbench")',
+        '        Gui.activateWorkbench ("FMFSketchWorkbench")',
         1,
     )
     with pytest.raises(RuntimeError, match="must not activate workbenches"):
@@ -940,12 +947,30 @@ def test_the_draggable_divider_reaches_the_panel():
 # ---------------------------------------------------------------------------
 
 
-def test_build_addon_package_produces_a_loadable_archive(package):
+@pytest.fixture(scope="module")
+def built_archive(tmp_path_factory):
+    return builder.build(tmp_path_factory.mktemp("addon-archive"), development=True)
+
+
+def test_release_package_requires_tracked_assets(monkeypatch):
+    sources = builder.package_sources(development=True)
+    missing = ROOT / "InitGui.py"
+    monkeypatch.setattr(builder, "tracked_files", lambda _root: set(sources) - {missing})
+
+    with pytest.raises(RuntimeError, match="untracked git files"):
+        builder.package_sources()
+    assert missing in builder.package_sources(development=True)
+
+
+def test_build_addon_package_produces_a_loadable_archive(built_archive, package, tmp_path):
     version = package.findtext("p:version", namespaces=NAMESPACE)
-    builder = _import_module("build_addon_package", ROOT / "tools" / "build_addon_package.py")
-    builder.main()
-    archive_path = ROOT / "dist" / "FMF-{}.zip".format(version)
+    archive_path = built_archive
+    assert archive_path.name == f"FMF-{version}.zip"
     assert archive_path.is_file()
+    digest = hashlib.sha256(archive_path.read_bytes()).hexdigest()
+    checksum = archive_path.with_suffix(".zip.sha256").read_text(encoding="ascii")
+    assert checksum == f"{digest}  {archive_path.name}\n"
+    assert builder.build(tmp_path, development=True).read_bytes() == archive_path.read_bytes()
     with zipfile.ZipFile(archive_path) as archive:
         names = set(archive.namelist())
         for required in (
@@ -973,15 +998,27 @@ def test_build_addon_package_produces_a_loadable_archive(package):
         assert {name.split("/")[0] for name in names} == {"FMF"}
 
 
-def test_fresh_extracted_archive_startup(tmp_path, env, monkeypatch):
-    """Test startup from an extracted archive with the git checkout excluded from sys.path."""
-    builder = _import_module("build_addon_package", ROOT / "tools" / "build_addon_package.py")
-    builder.main()
-    version = builder.package_version()
-    archive_path = ROOT / "dist" / f"FMF-{version}.zip"
+def test_failed_archive_verification_preserves_existing_build(built_archive, monkeypatch, tmp_path):
+    previous = tmp_path / built_archive.name
+    previous.write_bytes(b"previous archive")
+    checksum = previous.with_suffix(".zip.sha256")
+    checksum.write_text("previous checksum", encoding="ascii")
 
+    def reject_archive(_archive, _sources):
+        raise RuntimeError("invalid archive")
+
+    monkeypatch.setattr(builder, "verify_archive", reject_archive)
+    with pytest.raises(RuntimeError, match="invalid archive"):
+        builder.build(tmp_path, development=True)
+
+    assert previous.read_bytes() == b"previous archive"
+    assert checksum.read_text(encoding="ascii") == "previous checksum"
+
+
+def test_fresh_extracted_archive_startup(built_archive, tmp_path, env, monkeypatch):
+    """Test startup from an extracted archive with the git checkout excluded from sys.path."""
     extract_dir = tmp_path / "extracted"
-    with zipfile.ZipFile(archive_path) as archive:
+    with zipfile.ZipFile(built_archive) as archive:
         archive.extractall(extract_dir)
 
     addon_root = extract_dir / "FMF"
@@ -1017,12 +1054,8 @@ def test_fresh_extracted_archive_startup(tmp_path, env, monkeypatch):
     assert "FMF_StudioViewport" in env.commands
 
 
-def test_archive_stays_small_enough_to_ship(package):
-    version = package.findtext("p:version", namespaces=NAMESPACE)
-    archive_path = ROOT / "dist" / "FMF-{}.zip".format(version)
-    if not archive_path.is_file():
-        pytest.skip("archive not built")
-    assert archive_path.stat().st_size < 8 * 1024 * 1024
+def test_archive_stays_small_enough_to_ship(built_archive):
+    assert built_archive.stat().st_size < 8 * 1024 * 1024
 
 
 def test_only_layout_icons_are_vendored(layout):

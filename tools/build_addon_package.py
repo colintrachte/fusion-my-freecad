@@ -2,21 +2,24 @@
 
 from __future__ import annotations
 
+import argparse
 import hashlib
 import subprocess
 import sys
-import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from fmf_common import RUNTIME_MODULES  # noqa: E402
+from tools.check_repository_privacy import tracked_files  # noqa: E402
 from tools.check_ribbon_transition_contract import (  # noqa: E402
     validate as validate_ribbon_transition,
 )
+from tools.validate_release_metadata import package_version  # noqa: E402
 
 PACKAGE_NAME = "FMF"
 PACKAGE_METADATA_FILES = (
@@ -35,15 +38,7 @@ PACKAGE_DIRECTORIES = ("Resources", "bundled-addons")
 BINARY_SUFFIXES = {".png", ".qm"}
 
 
-def package_version() -> str:
-    root = ET.parse(ROOT / "package.xml").getroot()
-    version = next((child.text for child in root if child.tag.endswith("version")), None)
-    if not version:
-        raise RuntimeError("package.xml does not declare a version")
-    return version
-
-
-def package_sources() -> list[Path]:
+def package_sources(*, development: bool = False) -> list[Path]:
     # A dev install builds this archive. Refuse to package the known Sketcher-exit
     # corruption even when the caller skipped the test suite.
     validate_ribbon_transition()
@@ -65,33 +60,23 @@ def package_sources() -> list[Path]:
             "Required package files are missing: " + ", ".join(map(str, missing))
         )
 
-    # Git tracking verification: ensure all packaged files are tracked in git
-    if (ROOT / ".git").is_dir():
+    if not development:
         try:
-            res = subprocess.run(
-                ["git", "ls-files"],
-                cwd=str(ROOT),
-                stdin=subprocess.DEVNULL,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                text=True,
-                check=True,
+            tracked = set(tracked_files(ROOT))
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise RuntimeError(
+                "Release builds require a Git checkout. Use --development for a local build."
+            ) from error
+        untracked = sorted(
+            path.relative_to(ROOT).as_posix() for path in paths if path not in tracked
+        )
+        if untracked:
+            raise RuntimeError(
+                "Refusing to package untracked git files:\n  "
+                + "\n  ".join(untracked[:10])
+                + (f"\n  ...and {len(untracked) - 10} more" if len(untracked) > 10 else "")
+                + "\nStage release assets, or use --development for a local build."
             )
-            tracked_set = {Path(p.strip()).as_posix() for p in res.stdout.splitlines() if p.strip()}
-            untracked = [
-                path.relative_to(ROOT).as_posix()
-                for path in paths
-                if path.relative_to(ROOT).as_posix() not in tracked_set
-            ]
-            if untracked:
-                raise RuntimeError(
-                    "Refusing to package untracked git files:\n  "
-                    + "\n  ".join(untracked[:10])
-                    + (f"\n  ...and {len(untracked) - 10} more" if len(untracked) > 10 else "")
-                    + "\nStage or commit all package assets before building release archive."
-                )
-        except (subprocess.CalledProcessError, OSError):
-            pass
 
     return sorted(set(paths), key=lambda path: path.relative_to(ROOT).as_posix())
 
@@ -137,20 +122,37 @@ def verify_archive(output: Path, sources: list[Path]) -> None:
             raise RuntimeError("Archive is missing one or more FreeCAD runtime entry points")
 
 
-def main() -> None:
-    version = package_version()
-    sources = package_sources()
-    output = ROOT / "dist" / f"{PACKAGE_NAME}-{version}.zip"
-    write_archive(output, sources)
-    verify_archive(output, sources)
-    digest = hashlib.sha256(output.read_bytes()).hexdigest()
+def build(output_dir: Path, *, development: bool = False) -> Path:
+    version = package_version(ROOT)
+    sources = package_sources(development=development)
+    output = output_dir.resolve() / f"{PACKAGE_NAME}-{version}.zip"
     checksum = output.with_suffix(output.suffix + ".sha256")
-    checksum.write_text(f"{digest}  {output.name}\n", encoding="ascii")
-    print(
-        f"Created {output} with {len(sources)} files "
-        f"({output.stat().st_size / 1024 / 1024:.2f} MiB)."
-    )
-    print(f"SHA-256: {digest}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=output.parent) as temp:
+        staged = Path(temp) / output.name
+        write_archive(staged, sources)
+        verify_archive(staged, sources)
+        digest = hashlib.sha256(staged.read_bytes()).hexdigest()
+        staged_checksum = Path(temp) / checksum.name
+        staged_checksum.write_text(f"{digest}  {output.name}\n", encoding="ascii")
+        staged.replace(output)
+        staged_checksum.replace(checksum)
+    return output
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output-dir", type=Path, default=ROOT / "dist")
+    parser.add_argument("--development", action="store_true", help="Allow unstaged package assets")
+    parser.add_argument("--print-path", action="store_true", help="Print only the built ZIP path")
+    args = parser.parse_args()
+    output = build(args.output_dir, development=args.development)
+    if args.print_path:
+        print(output)
+    else:
+        print(f"Created {output} ({output.stat().st_size / 1024 / 1024:.2f} MiB).")
+        checksum = output.with_suffix(output.suffix + ".sha256")
+        print(f"SHA-256: {checksum.read_text(encoding='ascii').split()[0]}")
 
 
 if __name__ == "__main__":

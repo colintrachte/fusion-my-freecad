@@ -9,11 +9,10 @@ publish a release or change the repository.
 - Run the command from the repository root in PowerShell.
 - Close FreeCAD first. FreeCAD loads add-on Python modules into the running process, so replacing
   files underneath an open session does not reliably update the active code.
-- Ensure `python` is on `PATH`. A normal update invokes `tools/build_addon_package.py` before
-  installing.
+- Put `python` on `PATH` or pass `-Python` with the path to a Python executable. A normal update
+  invokes `tools/build_addon_package.py` before installing.
 - Commit, copy, or otherwise preserve any edits made directly inside the installed
-  `Mod/FMF` directory. The script removes that entire directory before extracting the
-  new build.
+  `Mod/FMF` directory. A successful install replaces the entire directory.
 
 The script changes only the selected FreeCAD `Mod` directory and the git-ignored
 `.install-dev.local.json` file used to remember that directory.
@@ -64,10 +63,9 @@ normally need only:
 
 That command:
 
-1. builds `dist/FMF-<version>.zip` from the current checkout;
-2. removes `<ModDir>/FMF`;
-3. extracts the newly built archive directly into `<ModDir>`;
-4. checks that `<ModDir>/FMF/InitGui.py` exists.
+1. builds `dist/FMF-<version>.zip` from the current checkout, including unstaged package assets;
+2. extracts that exact archive into a staging directory and checks its FMF entry files;
+3. replaces `<ModDir>/FMF` and restores the previous directory if the replacement fails.
 
 Restart FreeCAD after the script reports a successful installation. Run **Verify FMF** from an
 **INSPECT** panel. If the ribbon still reflects an older layout, run **Reset FMF** and
