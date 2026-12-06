@@ -164,10 +164,16 @@ def _apply_structural():
     in order to find its own data, so they are re-asserted at every launch.
     """
     # FreeCAD anchors notification popups to a tray button in its status bar.
-    # Leaving notifications enabled while that bar is hidden gives the anchor
-    # stale geometry and can place popups over the middle of the model view.
+    # Leaving NotificationArea enabled when the status bar is hidden or during
+    # startup QPainter warnings can still spawn floating popups over the middle
+    # of the 3D workspace even when NonIntrusiveNotificationsEnabled is False.
+    # Disable NotificationArea so messages stay in Report view without covering
+    # the workspace.
     App.ParamGet("User parameter:BaseApp/Preferences/MainWindow").SetBool("StatusBar", True)
     Gui.getMainWindow().statusBar().show()
+    notifications = App.ParamGet("User parameter:BaseApp/Preferences/NotificationArea")
+    notifications.SetBool("NotificationAreaEnabled", False)
+    notifications.SetBool("NonIntrusiveNotificationsEnabled", False)
 
     ribbon = App.ParamGet("User parameter:BaseApp/Preferences/Mod/FreeCAD-Ribbon")
     ribbon_dir = os.path.join(App.getUserAppDataDir(), "RibbonUI_Data")

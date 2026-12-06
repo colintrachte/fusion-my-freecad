@@ -911,6 +911,61 @@ def test_a_mirrored_arc_is_not_given_a_radius_it_already_has(tools):
     assert types_added.count("Symmetric") == 3
 
 
+def test_mirror_strips_auto_copied_dimensions_and_relations_before_symmetry_links(tools):
+    """Auto-copied dimensions/relations must be removed before adding Symmetric links.
+
+    If addSymmetric copies Distance/DistanceX/Radius/Parallel onto the mirrored
+    elements and those remain in place while apply_symmetry_links runs, the
+    solver can reject the live Symmetric link instead of the copied dimension.
+    Deleting the copied dimension later then leaves the sketch unconstrained.
+    """
+    sketch = FakeSketch("Sketch")
+    sketch.Geometry = [
+        FakeLineSegment((2.0, 0.0), (2.0, 10.0)),
+        FakeLineSegment((2.0, 10.0), (8.0, 10.0)),
+    ]
+    sketch.Constraints = [
+        FakeConstraint("Vertical", 0),
+        FakeConstraint("DistanceY", 0, 1, 0, 2),
+        FakeConstraint("DistanceX", 1, 1, 1, 2),
+        FakeConstraint("Coincident", 0, 2, 1, 1),
+    ]
+
+    orig_add_symmetric = sketch.addSymmetric
+
+    def add_symmetric_with_auto_copies(source_ids, ref_geoid, ref_pos):
+        new_ids = orig_add_symmetric(source_ids, ref_geoid, ref_pos)
+        m0, m1 = new_ids
+        # Simulate FreeCAD's addSymmetric auto-copying within-selection constraints.
+        sketch.Constraints.extend(
+            [
+                FakeConstraint("Vertical", m0),
+                FakeConstraint("DistanceY", m0, 1, m0, 2),
+                FakeConstraint("DistanceX", m1, 1, m1, 2),
+                FakeConstraint("Perpendicular", m0, 0, m1, 0),
+                FakeConstraint("Coincident", m0, 2, m1, 1),
+            ]
+        )
+        return new_ids
+
+    sketch.addSymmetric = add_symmetric_with_auto_copies
+
+    result = tools.mirror_sketch_geometry(sketch, [0, 1], -2, 0, ((0.0, 0.0), (0.0, 1.0)))
+
+    mirrored_ids = set(result["mapping"].values())
+    mirrored_only_types = [
+        c.Type
+        for c in sketch.Constraints
+        if c.First in mirrored_ids and (c.Second < 0 or c.Second in mirrored_ids)
+    ]
+    # Coincident between the two mirrored lines is preserved; dimensions and
+    # orientation/relation copies are stripped.
+    assert mirrored_only_types == ["Coincident"]
+    # Live Symmetric links were added and stuck.
+    sym_links = [c for c in sketch.Constraints if c.Type == "Symmetric"]
+    assert len(sym_links) == 4
+
+
 def test_constrain_collinear_command_and_execution(tools, env):
     cmd = tools.ConstrainCollinearCommand()
     res = cmd.GetResources()
@@ -937,3 +992,25 @@ def test_constrain_collinear_command_and_execution(tools, env):
     assert tangent_constraints[0].First == line0
     assert tangent_constraints[0].Second == line1
 
+
+def test_constrain_collinear_removes_redundant_vertical_and_parallel(tools, env):
+    import Sketcher
+
+    sketch = FakeSketch("Sketch")
+    line0 = sketch.addGeometry(FakeLineSegment((10.0, 0.0), (10.0, 20.0)))
+    line1 = sketch.addGeometry(FakeLineSegment((25.0, 30.0), (25.0, 50.0)))
+    sketch.addConstraint(Sketcher.Constraint("Vertical", line0))
+    sketch.addConstraint(Sketcher.Constraint("Vertical", line1))
+    sketch.addConstraint(Sketcher.Constraint("Parallel", line0, line1))
+    env.begin_sketch_edit(sketch)
+    env.select_subelements(sketch, ["Edge1", "Edge2"])
+
+    result = tools.constrain_collinear()
+
+    assert result["status"] == "ok"
+    assert result["removed_redundant"] == 2
+    types = [(c.Type, c.First, c.Second) for c in sketch.Constraints]
+    assert ("Tangent", line0, line1) in types
+    assert ("Vertical", line0, -2000) in types
+    assert ("Vertical", line1, -2000) not in types
+    assert not any(t[0] == "Parallel" for t in types)

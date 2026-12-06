@@ -275,6 +275,16 @@ STATUS_BAR_PREFERENCE = (
 
 PREFERENCE_KEYS = (
     STATUS_BAR_PREFERENCE,
+    (
+        "User parameter:BaseApp/Preferences/NotificationArea",
+        "NotificationAreaEnabled",
+        "Bool",
+    ),
+    (
+        "User parameter:BaseApp/Preferences/NotificationArea",
+        "NonIntrusiveNotificationsEnabled",
+        "Bool",
+    ),
     ("User parameter:BaseApp/Preferences/General", "AutoloadModule", "String"),
     ("User parameter:BaseApp/Preferences/View", "NavigationStyle", "String"),
     ("User parameter:BaseApp/Preferences/View", "ShowNaviCube", "Bool"),

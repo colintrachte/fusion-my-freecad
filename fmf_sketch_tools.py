@@ -1260,18 +1260,33 @@ def mirror_sketch_geometry(sketch, source_indices, reference_geoid, reference_po
     link_specs = plan_symmetry_links(mapping, before_geometry, reference_geoid)
     mirrored_targets = {spec["_mirror"] for spec in link_specs}
 
-    # addSymmetric auto-duplicates single-element orientation constraints
-    # (Vertical, Horizontal, Block) onto the mirrored copy. When both endpoints
-    # receive a Symmetric point link across the mirror axis, that auto-copied
-    # orientation constraint is redundant and over-constrains FreeCAD's PlanGCS
-    # solver. Remove them prior to adding symmetry links.
+    # addSymmetric auto-duplicates within-selection constraints onto the
+    # mirrored copies (orientation, dimensions like Distance/DistanceX/
+    # DistanceY/Radius/Diameter/Angle, and relations like Parallel/Equal/
+    # Perpendicular/Tangent). Because every mirrored element receives live
+    # Symmetric (and Equal for circles) links to its source, those auto-copied
+    # constraints are redundant and would either turn the sketch orange or
+    # cause apply_symmetry_links() to drop the real Symmetric link -- leaving
+    # the sketch unconstrained if the user later deletes the copied dimension.
+    # Keep only topological/structural constraints (Coincident, InternalAlignment).
+    before_constraint_count = len(records)
     auto_copied_indices = []
     for i, c in enumerate(getattr(sketch, "Constraints", []) or []):
-        if (
-            getattr(c, "First", None) in mirrored_targets
-            and getattr(c, "Second", -2000) in (-2000, -1, -2)
-            and getattr(c, "Type", "") in ("Vertical", "Horizontal", "Block")
-        ):
+        if i < before_constraint_count:
+            continue
+        ctype = getattr(c, "Type", "")
+        if ctype in ("Coincident", "InternalAlignment"):
+            continue
+        real_refs = [
+            g
+            for g in (
+                getattr(c, "First", -2000),
+                getattr(c, "Second", -2000),
+                getattr(c, "Third", -2000),
+            )
+            if _is_real_geometry(g)
+        ]
+        if real_refs and all(g in mirrored_targets for g in real_refs):
             auto_copied_indices.append(i)
     for idx in sorted(auto_copied_indices, reverse=True):
         try:
@@ -2092,31 +2107,138 @@ def _notify_collinear(text: str, error: bool = False) -> None:
     notify("Collinear", text, error=error)
 
 
+def _is_line_segment(geo) -> bool:
+    type_id = getattr(geo, "TypeId", "") or type(geo).__name__
+    return "LineSegment" in type_id
+
+
+def _selected_collinear_lines(sketch):
+    """Return selected straight-line geometry indices from ``sketch``, or ``[]``."""
+    getter = getattr(getattr(Gui, "Selection", None), "getSelectionEx", None)
+    if not callable(getter):
+        return []
+    try:
+        selection = getter() or []
+    except Exception:
+        return []
+
+    geos = _geometry_list(sketch)
+    lines = []
+    for entry in selection:
+        if getattr(entry, "Object", None) is not sketch and selection_object_name(entry) != getattr(
+            sketch, "Name", None
+        ):
+            continue
+        for sub in getattr(entry, "SubElementNames", []) or []:
+            idx = None
+            if sub == "H_Axis":
+                idx = -1
+            elif sub == "V_Axis":
+                idx = -2
+            elif sub.startswith("Edge") and sub[4:].isdigit():
+                candidate = int(sub[4:]) - 1
+                if 0 <= candidate < len(geos) and _is_line_segment(geos[candidate]):
+                    idx = candidate
+                else:
+                    return []
+            else:
+                return []
+            if idx is not None and idx not in lines:
+                lines.append(idx)
+    return lines
+
+
+def _remove_redundant_collinear_constraints(sketch, line1: int, line2: int) -> int:
+    """Remove orientation constraints made redundant by ``Tangent(line1, line2)``.
+
+    FreeCAD's ``Tangent`` constraint between two straight lines enforces both
+    zero angle and zero offset (2 DOFs).  If both lines already share a
+    ``Vertical`` or ``Horizontal`` constraint, or already have a ``Parallel``
+    constraint between them, the solver flags the sketch as redundant.
+    """
+    constraints = list(getattr(sketch, "Constraints", []) or [])
+    if not constraints:
+        return 0
+
+    # Keep orientation constraint on line1 when possible; if line2 is an axis/external
+    # edge (< 0) and line1 is a normal edge (>= 0), drop the duplicate on line1 instead.
+    anchor, target = (line2, line1) if (line2 < 0 <= line1) else (line1, line2)
+
+    anchor_vertical = anchor == -2 or any(
+        getattr(c, "Type", None) == "Vertical" and getattr(c, "First", None) == anchor
+        for c in constraints
+    )
+    anchor_horizontal = anchor == -1 or any(
+        getattr(c, "Type", None) == "Horizontal" and getattr(c, "First", None) == anchor
+        for c in constraints
+    )
+
+    to_remove = []
+    for idx, c in enumerate(constraints):
+        ctype = getattr(c, "Type", None)
+        first = getattr(c, "First", None)
+        second = getattr(c, "Second", None)
+        if ctype == "Vertical" and anchor_vertical and first == target:
+            to_remove.append(idx)
+        elif ctype == "Horizontal" and anchor_horizontal and first == target:
+            to_remove.append(idx)
+        elif ctype == "Parallel" and {first, second} == {line1, line2}:
+            to_remove.append(idx)
+
+    removed = 0
+    for idx in sorted(set(to_remove), reverse=True):
+        try:
+            sketch.delConstraint(idx)
+            removed += 1
+        except Exception as exc:
+            log_swallowed(f"delConstraint({idx}) during collinear cleanup", exc)
+    return removed
+
+
 def constrain_collinear(sketch=None, line1=None, line2=None):
     """Constrain selected linear geometry to be collinear.
 
     FreeCAD implements collinearity through the unified Tangent constraint solver
-    on linear segments. When explicit line indices are provided, creates a 'Tangent'
-    constraint on the sketch directly. When called without explicit geometry and Gui
-    is active, delegates to ``Sketcher_ConstrainTangent`` to support interactive picking
-    and selection.
+    on linear segments. When explicit line indices are provided, or when two or more
+    straight lines are pre-selected, creates ``Tangent`` constraints directly and
+    removes redundant ``Vertical``/``Horizontal``/``Parallel`` constraints so the
+    sketch stays cleanly solved. When nothing is selected and Gui is active,
+    delegates to ``Sketcher_ConstrainTangent`` for interactive picking.
     """
     sketch = sketch or active_sketch()
     if sketch is None:
         _notify_collinear("Open a sketch in edit mode first.", error=True)
         return {"status": "no-sketch"}
 
+    pairs = []
     if line1 is not None and line2 is not None:
+        pairs = [(int(line1), int(line2))]
+    else:
+        selected = _selected_collinear_lines(sketch)
+        if len(selected) >= 2:
+            anchor = selected[0]
+            pairs = [(anchor, other) for other in selected[1:]]
+
+    if pairs:
         import Sketcher
 
         document = getattr(App, "ActiveDocument", None)
         _open_transaction(document, "Constrain Collinear")
         try:
-            c = Sketcher.Constraint("Tangent", int(line1), int(line2))
-            _safe_add_constraint(sketch, c)
+            removed = 0
+            for a, b in pairs:
+                c = Sketcher.Constraint("Tangent", a, b)
+                _safe_add_constraint(sketch, c)
+                removed += _remove_redundant_collinear_constraints(sketch, a, b)
             _commit_transaction(document)
+            clear_sel = getattr(getattr(Gui, "Selection", None), "clearSelection", None)
+            if callable(clear_sel):
+                try:
+                    clear_sel()
+                except Exception:
+                    pass
             _recompute(sketch)
-            return {"status": "ok"}
+            return {"status": "ok", "removed_redundant": removed}
         except Exception as exc:
             _abort_transaction(document)
             _notify_collinear(str(exc), error=True)
@@ -2126,8 +2248,9 @@ def constrain_collinear(sketch=None, line1=None, line2=None):
         try:
             Gui.runCommand("Sketcher_ConstrainTangent")
             return {"status": "ok"}
-        except Exception:
-            pass
+        except Exception as exc:
+            _notify_collinear(str(exc), error=True)
+            return {"status": "error", "message": str(exc)}
 
     return {"status": "no-selection"}
 
