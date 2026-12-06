@@ -2,6 +2,16 @@
 
 All notable user-visible changes to FMF are recorded here.
 
+## 1.9.8 — 2026-12-06
+
+- **Sketcher:** Mirror with Constraints removes redundant copied dimensions and relations so
+  the mirrored geometry can stay linked to its source. Collinear applies to preselected straight
+  lines and removes orientation constraints made redundant by the new constraint.
+- **Startup and recovery:** FMF suppresses floating FreeCAD notification popups while enabled,
+  keeps messages in Report view, and adds opt-in error diagnostics and recovery improvements.
+- **Development:** The installer verifies the new archive before replacing FMF and restores the
+  previous add-on if the replacement fails. GitHub draft releases use the validated notes file.
+
 ## 1.9.7 — 2026-11-09
 
 ### Crash Prevention & Stability
