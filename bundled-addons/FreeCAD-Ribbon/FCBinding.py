@@ -7517,6 +7517,10 @@ class ModernMenu(RibbonBar):
         # Check if there are workbenches and toolbars in the ribbon structure
         if "workbenches" in self.ribbonStructure:
             for WorkBenchName in self.ribbonStructure["workbenches"]:
+                # FMF layouts already use command IDs, including commands sourced
+                # from other workbenches that a legacy cache may not list here.
+                if WorkBenchName in self.ribbonStructure.get("authoritativeWorkbenches", []):
+                    continue
                 if "toolbars" in self.ribbonStructure["workbenches"][WorkBenchName]:
                     for ToolBar in self.ribbonStructure["workbenches"][WorkBenchName][
                         "toolbars"

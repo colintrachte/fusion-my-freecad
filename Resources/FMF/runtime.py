@@ -75,7 +75,7 @@ _displaced_shortcuts = []
 _pending_shortcut_conflicts = []
 _last_workbench = ""
 _task_accept_filter = None
-_task_accept_targets = []
+_task_accept_targets = {}
 _deferred_tokens = {}
 _usage_action_connections = 0
 _adaptive_refresh_fingerprints = {}
@@ -470,12 +470,18 @@ class _TaskAcceptFilter(QtCore.QObject):
 
 def _install_task_accept_target(target):
     """Watch one task-surface subtree without touching QApplication."""
-    if target is None or target in _task_accept_targets:
+    key = id(target)
+    if target is None or key in _task_accept_targets:
         return
     if not hasattr(target, "installEventFilter"):
         return
     target.installEventFilter(_task_accept_filter)
-    _task_accept_targets.append(target)
+
+    def forget_target(*_args):
+        _task_accept_targets.pop(key, None)
+
+    target.destroyed.connect(forget_target)
+    _task_accept_targets[key] = (target, forget_target)
     widget_type = getattr(QtWidgets, "QWidget", None)
     if widget_type is not None and hasattr(target, "findChildren"):
         for child in target.findChildren(widget_type):
@@ -1300,12 +1306,14 @@ def uninstall():
     except Exception as error:
         _record_teardown_problem("workbench transition phase", error)
     if _task_accept_filter is not None:
-        for target in tuple(_task_accept_targets):
+        for target, forget_target in tuple(_task_accept_targets.values()):
             try:
+                target.destroyed.disconnect(forget_target)
                 target.removeEventFilter(_task_accept_filter)
             except (AttributeError, RuntimeError) as error:
                 _record_teardown_problem("task accept event filter", error)
         _task_accept_targets.clear()
+        _task_accept_filter.deleteLater()
         _task_accept_filter = None
     _record_lifecycle_event("uninstall", "uninstalled", services=runtime_service_state(main_window))
 

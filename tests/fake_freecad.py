@@ -211,6 +211,10 @@ class FakeDocument:
     def recompute(self):
         self.recomputes += 1
 
+    @property
+    def HasPendingTransaction(self):
+        return self.open_transaction is not None
+
     # Transactions: record the sequence so tests can assert one-step Undo.
     def openTransaction(self, label):
         self.open_transaction = label
@@ -847,7 +851,10 @@ class FakeTabWidget:
 
 class FakeQtObject:
     def __init__(self, *_args, **_kwargs):
-        pass
+        self.destroyed = Signal()
+
+    def deleteLater(self):
+        self.destroyed.emit(self)
 
 
 class FakeLayout:

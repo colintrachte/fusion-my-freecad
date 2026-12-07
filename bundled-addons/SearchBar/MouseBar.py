@@ -14,6 +14,7 @@ import StyleMapping_SearchBar
 wax = None
 sea = None
 tbr = None
+fmf_event_handler = None
 
 # Define the translation
 translate = App.Qt.translate
@@ -125,6 +126,11 @@ class EventInspector_SB(QObject):
         super(EventInspector_SB, self).__init__(parent)
 
     def eventFilter(self, obj, event):        
+        # Keep the Qt virtual method stable after installation. PySide dispatches
+        # through this method even when FMF supplies the event handling policy.
+        if fmf_event_handler is not None:
+            return fmf_event_handler(event)
+
         # If there is a key press event, continue
         if event.type() == QEvent.Type.KeyPress:
             # Get the main window and the toolbar

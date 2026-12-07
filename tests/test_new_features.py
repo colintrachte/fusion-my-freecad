@@ -277,6 +277,10 @@ def test_pad_selection_observer_internal_face(sketch_env):
     pad.Profile = (sketch, [""])
     body.addObject(pad)
 
+    doc.openTransaction("Edit Pad")
+    sketch_env._in_edit = types.SimpleNamespace(Object=pad)
+    sketch_env.task_dialog_active = True
+    sketch_env.active_view.getActiveObject = lambda _slot: body
     obs = fmf_bootstrap._PadSelectionObserver()
     obs.addSelection(doc.Name, sketch.Name, "Sketch.InternalFace1")
 
@@ -294,6 +298,10 @@ def test_pad_selection_observer_reports_failure_and_clears_busy(sketch_env, monk
     pad = doc.addObject("PartDesign::Pad", "Pad")
     pad.Profile = (sketch, [""])
     body.addObject(pad)
+    doc.openTransaction("Edit Pad")
+    sketch_env._in_edit = types.SimpleNamespace(Object=pad)
+    sketch_env.task_dialog_active = True
+    sketch_env.active_view.getActiveObject = lambda _slot: body
     reported = []
     pad.recompute = lambda: (_ for _ in ()).throw(RuntimeError("Pad recompute failed"))
     monkeypatch.setattr(

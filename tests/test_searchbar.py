@@ -9,7 +9,7 @@ SEARCH_BOX = ROOT / "bundled-addons" / "SearchBar" / "SearchBox.py"
 
 def _search_helpers():
     tree = ast.parse(SEARCH_BOX.read_text(encoding="utf-8"))
-    wanted = {"fmfSearchableText", "fmfResultText", "fmfSearchScore"}
+    wanted = {"_fmfTooltipText", "fmfSearchableText", "fmfResultText", "fmfSearchScore"}
     functions = [
         node for node in tree.body if isinstance(node, ast.FunctionDef) and node.name in wanted
     ]
@@ -51,3 +51,26 @@ def test_product_alias_ranking_prefers_pad_for_extrude_join():
     assert helpers["fmfSearchScore"]("extrude join", pad) < helpers["fmfSearchScore"](
         "extrude join", part
     )
+
+
+def test_document_result_uses_its_label_and_preserves_preview_data():
+    helpers = _search_helpers()
+    preview = {"label": "Profile", "name": "Sketch", "docName": "Fixture"}
+    group = {
+        "text": "Profile (Sketch)",
+        "toolTip": preview,
+        "action": {"handler": "documentObject"},
+    }
+
+    assert helpers["fmfSearchableText"](group).strip() == group["text"]
+    assert helpers["fmfResultText"](group) == group["text"]
+    assert helpers["fmfSearchScore"]("Profile", group) == 10000
+    assert helpers["fmfSearchScore"]("", group) == 0
+    assert group["toolTip"] is preview
+
+
+def test_empty_query_preserves_provider_order_even_for_catalog_commands():
+    helpers = _search_helpers()
+    pad = {"text": "Pad", "toolTip": "", "action": {"commandId": "PartDesign_Pad"}}
+
+    assert helpers["fmfSearchScore"]("", pad) == 0

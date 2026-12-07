@@ -830,6 +830,37 @@ SEARCHBAR_EVENT_FILTER_PATCH = (
 )
 
 
+SEARCHBAR_MOUSE_EVENT_HANDLER_PATCH = (
+    (
+        "tbr = None\n",
+        "tbr = None\nfmf_event_handler = None\n",
+    ),
+    (
+        "    def eventFilter(self, obj, event):        \n",
+        "    def eventFilter(self, obj, event):        \n"
+        "        # Keep the Qt virtual method stable after installation. PySide dispatches\n"
+        "        # through this method even when FMF supplies the event handling policy.\n"
+        "        if fmf_event_handler is not None:\n"
+        "            return fmf_event_handler(event)\n"
+        "\n",
+    ),
+)
+
+
+RIBBON_LEGACY_COMMAND_CONVERSION_PATCH = (
+    (
+        '            for WorkBenchName in self.ribbonStructure["workbenches"]:\n'
+        '                if "toolbars" in self.ribbonStructure["workbenches"][WorkBenchName]:\n',
+        '            for WorkBenchName in self.ribbonStructure["workbenches"]:\n'
+        "                # FMF layouts already use command IDs, including commands sourced\n"
+        "                # from other workbenches that a legacy cache may not list here.\n"
+        '                if WorkBenchName in self.ribbonStructure.get("authoritativeWorkbenches", []):\n'
+        "                    continue\n"
+        '                if "toolbars" in self.ribbonStructure["workbenches"][WorkBenchName]:\n',
+    ),
+)
+
+
 RIBBON_INIT_TRANSITION_PATCH = (
     (
         "        mw.workbenchActivated.connect(FCBinding.run)\n",
@@ -1079,11 +1110,16 @@ SEARCH_BOX_FMF_PATCH = (
     (
         ")\n\nfrom SearchBoxLight import SearchBoxLight\n",
         ")\n\n\n"
+        "def _fmfTooltipText(group):\n"
+        "    # Document results carry structured tooltip data for their preview handlers.\n"
+        '    tooltip = group.get("toolTip")\n'
+        '    return tooltip if isinstance(tooltip, str) else ""\n'
+        "\n\n"
         "def fmfSearchableText(group):\n"
         '    """Return visible, native, and FMF discovery vocabulary for a result."""\n'
         "    import re\n"
         "\n"
-        '    tooltip = group.get("toolTip", "")\n'
+        "    tooltip = _fmfTooltipText(group)\n"
         '    match = re.search(r"<i>([^<]+)</i>", tooltip)\n'
         '    command_id = group.get("action", {}).get("commandId", "") or (\n'
         '        match.group(1) if match else ""\n'
@@ -1099,7 +1135,7 @@ SEARCH_BOX_FMF_PATCH = (
         "\n\n"
         "def fmfResultText(group):\n"
         '    """Disambiguate commands whose Fusion discovery terms overlap."""\n'
-        '    tooltip = group.get("toolTip", "")\n'
+        "    tooltip = _fmfTooltipText(group)\n"
         '    command_id = group.get("action", {}).get("commandId", "")\n'
         '    if command_id == "PartDesign_Pad" or "PartDesign_Pad" in tooltip:\n'
         '        return "Pad / Extrude (Part Design)"\n'
@@ -1111,7 +1147,10 @@ SEARCH_BOX_FMF_PATCH = (
         '    """Rank catalog commands while preserving SearchBar-only result types."""\n'
         "    import re\n"
         "\n"
-        '    tooltip = group.get("toolTip", "")\n'
+        "    if not userInput.strip():\n"
+        "        return 0\n"
+        "\n"
+        "    tooltip = _fmfTooltipText(group)\n"
         '    match = re.search(r"<i>([^<]+)</i>", tooltip)\n'
         '    command_id = group.get("action", {}).get("commandId", "") or (\n'
         '        match.group(1) if match else ""\n'
@@ -2391,6 +2430,10 @@ LOCAL_PATCHES = (
         SEARCHBAR_EVENT_FILTER_PATCH,
     ),
     (
+        ("SearchBar", "MouseBar.py"),
+        SEARCHBAR_MOUSE_EVENT_HANDLER_PATCH,
+    ),
+    (
         ("SearchBar", "RefreshTools.py"),
         SEARCHBAR_DISCOVERY_PATCH,
     ),
@@ -2415,7 +2458,8 @@ LOCAL_PATCHES = (
         + FCBINDING_FOCUS_PATCH
         + FCBINDING_HOST_ISOLATION_PATCH
         + FCBINDING_ACTION_BINDING_PATCH
-        + FCBINDING_PASSIVE_TRANSITION_PATCH,
+        + FCBINDING_PASSIVE_TRANSITION_PATCH
+        + RIBBON_LEGACY_COMMAND_CONVERSION_PATCH,
     ),
     (
         ("FreeCAD-Ribbon", "InitGui.py"),

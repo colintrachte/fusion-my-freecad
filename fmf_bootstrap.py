@@ -12,6 +12,7 @@ import time
 import traceback
 import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
+from pathlib import Path
 
 import FreeCAD as App
 import FreeCADGui as Gui
@@ -364,6 +365,39 @@ def _load_json(path):
         return json.load(stream)
 
 
+def _profile_backup_directory(saved_root=None):
+    """Keep new snapshots local and import the original ribbon from migrated profiles."""
+    profile = Path(USER_ROOT).resolve()
+    root = Path(BACKUP_ROOT).resolve()
+    if not root.is_relative_to(profile):
+        raise OSError("FMF backup directory is outside the active FreeCAD profile")
+    if not saved_root:
+        return str(root)
+
+    previous = Path(saved_root).resolve()
+    legacy_root = Path(_PREVIOUS_BACKUP_ROOT).resolve()
+    for local_root in (root, legacy_root):
+        if local_root.is_relative_to(profile) and previous.is_relative_to(local_root):
+            return str(previous)
+    for local_root in (root, legacy_root):
+        copied = (local_root / previous.name).resolve()
+        if copied.is_relative_to(profile) and (copied / "RibbonStructure.json").is_file():
+            return str(copied)
+
+    identifier = hashlib.sha256(str(previous).encode("utf-8")).hexdigest()[:16]
+    migrated = (root / ("imported-" + identifier)).resolve()
+    if not migrated.is_relative_to(root):
+        raise OSError("FMF migrated backup directory escapes the profile backup root")
+    original = previous / "RibbonStructure.json"
+    imported = migrated / original.name
+    if original.is_file() and not imported.exists():
+        migrated.mkdir(parents=True, exist_ok=True)
+        temporary = migrated / (original.name + ".tmp")
+        shutil.copy2(original, temporary)
+        os.replace(temporary, imported)
+    return str(migrated)
+
+
 def _retire_previous_brand_installations():
     """Neutralize co-installed 1.8.0 add-on folders so they cannot clobber FMF."""
     import types
@@ -417,6 +451,7 @@ def _migrate_previous_brand_data():
     New FMF data always wins. The previous files remain untouched when both
     names exist, and an immutable baseline is copied only when FMF has none.
     """
+    _profile_backup_directory()
     _retire_previous_brand_installations()
     for current, previous in _PREVIOUS_FILE_PATHS.items():
         if not os.path.exists(current) and os.path.isfile(previous):
@@ -426,6 +461,14 @@ def _migrate_previous_brand_data():
     if not os.path.isfile(BASELINE_PATH) and os.path.isfile(_PREVIOUS_BASELINE_PATH):
         os.makedirs(BACKUP_ROOT, exist_ok=True)
         shutil.copy2(_PREVIOUS_BASELINE_PATH, BASELINE_PATH)
+
+    for path in (BASELINE_PATH, STATE_PATH):
+        data = _load_json_or_quarantine(path)
+        if isinstance(data, dict) and data.get("backupRoot"):
+            local_root = _profile_backup_directory(data["backupRoot"])
+            if local_root != data["backupRoot"]:
+                data["backupRoot"] = local_root
+                _atomic_json(path, data)
 
     previous_preferences = App.ParamGet(_PREVIOUS_PREFERENCE_ROOT)
     current_preferences = App.ParamGet(PREFERENCE_ROOT)
@@ -1167,7 +1210,7 @@ def prepare():
         baseline = _read_baseline()
         recovered = baseline is not None
         if baseline is None:
-            backup_root = os.path.join(BACKUP_ROOT, "addon-" + _timestamp())
+            backup_root = os.path.join(_profile_backup_directory(), "addon-" + _timestamp())
             os.makedirs(backup_root, exist_ok=True)
             if had_ribbon:
                 shutil.copy2(RIBBON_PATH, os.path.join(backup_root, "RibbonStructure.json"))
@@ -1294,15 +1337,17 @@ def restore():
     App.ParamGet(PREFERENCE_ROOT).SetBool("Enabled", False)
     App.ParamGet(PREFERENCE_ROOT).SetString("InstalledStamp", _addon_stamp())
     App.saveParameter()
-    backup_root = source.get("backupRoot") or BACKUP_ROOT
+    backup_root = _profile_backup_directory(source.get("backupRoot"))
     removed = os.path.join(backup_root, "removed-" + _timestamp())
     os.makedirs(removed, exist_ok=True)
 
     problems = []
     try:
+        prior = os.path.join(backup_root, "RibbonStructure.json")
+        if source.get("ribbonHadExisting") and not os.path.isfile(prior):
+            raise FileNotFoundError("The pre-FMF ribbon backup is unavailable")
         if os.path.isfile(RIBBON_PATH):
             shutil.move(RIBBON_PATH, os.path.join(removed, "RibbonStructure.json"))
-        prior = os.path.join(backup_root, "RibbonStructure.json")
         if source.get("ribbonHadExisting") and os.path.isfile(prior):
             shutil.copy2(prior, RIBBON_PATH)
     except OSError as error:
@@ -1531,22 +1576,22 @@ def set_ribbon_workbench_family(enabled):
     native = set(OWNED_TO_NATIVE_WORKBENCH.values())
     active = fmf_workbench_for(active_workbench_name()) if enabled else active_workbench_name()
     active_index = None
-    for index in range(tab_bar.count()):
-        workbench = tab_bar.tabData(index)
-        if workbench in owned:
-            tab_bar.setTabVisible(index, enabled)
-        elif workbench in native:
-            tab_bar.setTabVisible(index, not enabled)
-        if workbench == active:
-            active_index = index
-    if active_index is not None:
-        if ribbon is not None:
-            ribbon._fmfProgrammaticTabChange = True
-        try:
+    previous_guard = getattr(ribbon, "_fmfProgrammaticTabChange", False)
+    ribbon._fmfProgrammaticTabChange = True
+    try:
+        # Hiding the current tab can emit currentChanged just like selecting one.
+        for index in range(tab_bar.count()):
+            workbench = tab_bar.tabData(index)
+            if workbench in owned:
+                tab_bar.setTabVisible(index, enabled)
+            elif workbench in native:
+                tab_bar.setTabVisible(index, not enabled)
+            if workbench == active:
+                active_index = index
+        if active_index is not None:
             tab_bar.setCurrentIndex(active_index)
-        finally:
-            if ribbon is not None:
-                ribbon._fmfProgrammaticTabChange = False
+    finally:
+        ribbon._fmfProgrammaticTabChange = previous_guard
     ribbon_dock.show()
     Gui.getMainWindow().menuBar().hide()
     return True
@@ -1556,7 +1601,11 @@ def defer_ribbon_workbench_family(enabled):
     """Apply tab visibility after Ribbon has finished building its categories."""
     from PySide import QtCore
 
-    QtCore.QTimer.singleShot(0, lambda: set_ribbon_workbench_family(enabled))
+    def apply_if_current():
+        if enabled == (is_enabled() and owned_workbenches_enabled()):
+            set_ribbon_workbench_family(enabled)
+
+    QtCore.QTimer.singleShot(0, apply_if_current)
 
 
 def sync_ui_mode_to_active_workbench():
@@ -1586,6 +1635,8 @@ def _configure_ribbon_cache_scope():
 
 def enable():
     """Enable FMF persistently and prepare its state for the next launch."""
+    global _observed_enabled
+    _observed_enabled = True
     App.ParamGet(PREFERENCE_ROOT).SetBool("Enabled", True)
     App.saveParameter()
     register_commands()
@@ -1609,6 +1660,7 @@ def enable():
 
 def disable():
     """Disable owned FMF workbenches without dismantling FreeCAD's native UI."""
+    global _observed_enabled
     if not owned_workbenches_enabled():
         return restore()
     active = active_workbench_name()
@@ -1621,6 +1673,7 @@ def disable():
     )
     preferences = App.ParamGet(PREFERENCE_ROOT)
     preferences.RemString("AppliedVersion")
+    _observed_enabled = False
     preferences.SetBool("Enabled", False)
     preferences.SetString("InstalledStamp", _addon_stamp())
     _set_searchbar_service(False)
@@ -2002,23 +2055,7 @@ class _SketchEditWorkbenchObserver:
 
         obj = getattr(view_provider, "Object", None)
         if obj is not None and obj.isDerivedFrom("PartDesign::Feature"):
-
-            def _on_partdesign_feature_in_edit():
-                show_ribbon_context(fmf_workbench_for("PartDesignWorkbench"))
-                try:
-                    import fmf_extrude
-
-                    fmf_extrude.enhance_active_extrude()
-                except Exception:
-                    pass
-
-            try:
-                from PySide import QtCore
-
-                QtCore.QTimer.singleShot(0, _on_partdesign_feature_in_edit)
-                QtCore.QTimer.singleShot(60, _on_partdesign_feature_in_edit)
-            except ImportError:
-                _on_partdesign_feature_in_edit()
+            self._show_partdesign_context(obj)
             return
         if obj is None or not obj.isDerivedFrom("Sketcher::SketchObject"):
             return
@@ -2068,23 +2105,7 @@ class _SketchEditWorkbenchObserver:
     def slotResetEdit(self, view_provider):
         obj = getattr(view_provider, "Object", None)
         if obj is not None and obj.isDerivedFrom("PartDesign::Feature"):
-
-            def _on_partdesign_feature_reset_edit():
-                show_ribbon_context(fmf_workbench_for("PartDesignWorkbench"))
-                try:
-                    import fmf_extrude
-
-                    if hasattr(fmf_extrude, "close_extrude_hud"):
-                        fmf_extrude.close_extrude_hud()
-                except Exception:
-                    pass
-
-            try:
-                from PySide import QtCore
-
-                QtCore.QTimer.singleShot(0, _on_partdesign_feature_reset_edit)
-            except ImportError:
-                _on_partdesign_feature_reset_edit()
+            self._show_partdesign_context(obj)
             return
         if obj is None or not obj.isDerivedFrom("Sketcher::SketchObject"):
             return
@@ -2109,8 +2130,8 @@ class _SketchEditWorkbenchObserver:
             fmf_sketch_tools.immunize_sketch_internal_faces(obj)
         except Exception as error:
             record_startup_failure("rebuild sketch faces after edit", error)
+        doc = getattr(obj, "Document", None)
         try:
-            doc = getattr(obj, "Document", None)
             if doc:
                 for feature in getattr(doc, "Objects", ()):
                     if hasattr(feature, "isDerivedFrom") and (
@@ -2151,9 +2172,34 @@ class _SketchEditWorkbenchObserver:
         try:
             from PySide import QtCore
 
-            QtCore.QTimer.singleShot(100, lambda: Gui.Selection.clearSelection())
+            def clear_finished_sketch_selection():
+                if transition_serial != self._transition_serial or App.ActiveDocument != doc:
+                    return
+                for selected in Gui.Selection.getSelectionEx(doc.Name):
+                    if selected.Object == obj and not selected.SubElementNames:
+                        Gui.Selection.removeSelection(doc.Name, obj.Name)
+                        break
+
+            if doc is not None:
+                QtCore.QTimer.singleShot(100, clear_finished_sketch_selection)
         except Exception as error:
             record_startup_failure("clear sketch selection after edit", error)
+
+    def _show_partdesign_context(self, feature):
+        self._transition_serial += 1
+        serial = self._transition_serial
+        document = feature.Document
+
+        def show():
+            if serial == self._transition_serial and document == App.ActiveDocument:
+                show_ribbon_context(fmf_workbench_for("PartDesignWorkbench"))
+
+        try:
+            from PySide import QtCore
+
+            QtCore.QTimer.singleShot(0, show)
+        except ImportError:
+            show()
 
 
 class ParameterTableCommand:
@@ -2301,6 +2347,25 @@ def untouched_auto_created_document():
     return _auto_created_document_observer.untouched_document()
 
 
+def _active_profile_edit(document):
+    """Return the feature and body that own the current FreeCAD task."""
+    if (
+        document is None
+        or App.ActiveDocument != document
+        or not document.HasPendingTransaction
+        or not Gui.Control.activeDialog()
+    ):
+        return None, None
+    gui_doc = Gui.ActiveDocument
+    if gui_doc is None:
+        return None, None
+    feature = getattr(gui_doc.getInEdit(), "Object", None)
+    body = gui_doc.ActiveView.getActiveObject("pdbody")
+    if feature is None or body is None or feature not in body.Group:
+        return None, None
+    return feature, body
+
+
 class _SketchRepairObserver:
     """Ensure sketch.InternalShape contains all planar faces whenever a sketch recomputes."""
 
@@ -2337,6 +2402,9 @@ class _SketchRepairObserver:
         ):
             self._updating = True
             try:
+                feature, body = _active_profile_edit(obj.Document)
+                if feature != obj:
+                    return
                 profile_tuple = getattr(obj, "Profile", None)
                 if (
                     profile_tuple
@@ -2345,7 +2413,7 @@ class _SketchRepairObserver:
                 ):
                     sketch_obj, sub_elements = profile_tuple[0], profile_tuple[1]
                     if (
-                        sketch_obj
+                        sketch_obj in body.Group
                         and sub_elements
                         and any(s.startswith("?InternalFace") for s in sub_elements)
                     ):
@@ -2373,7 +2441,11 @@ class _SketchRepairObserver:
                     is_empty_subs = (
                         not sub_elements or sub_elements == [""] or sub_elements == ("",)
                     )
-                    if sketch_obj and hasattr(sketch_obj, "InternalShape") and is_empty_subs:
+                    if (
+                        sketch_obj in body.Group
+                        and hasattr(sketch_obj, "InternalShape")
+                        and is_empty_subs
+                    ):
                         int_faces = getattr(sketch_obj.InternalShape, "Faces", []) or []
                         if len(int_faces) > 1:
                             shape = getattr(obj, "Shape", None)
@@ -2463,29 +2535,13 @@ class _PadSelectionObserver:
             ):
                 return
 
-            pads = [
-                o
-                for o in doc.Objects
-                if hasattr(o, "isDerivedFrom") and o.isDerivedFrom("PartDesign::Pad")
-            ]
-            if not pads:
+            target_pad, body = _active_profile_edit(doc)
+            if (
+                target_pad is None
+                or not target_pad.isDerivedFrom("PartDesign::Pad")
+                or sketch_obj not in body.Group
+            ):
                 return
-
-            target_pad = None
-            gui_doc = Gui.getDocument(doc_name) if hasattr(Gui, "getDocument") else None
-            in_edit_obj = getattr(gui_doc, "InEdit", None) if gui_doc else None
-            for p in pads:
-                if p == in_edit_obj:
-                    target_pad = p
-                    break
-
-            if not target_pad:
-                for p in reversed(pads):
-                    profile = getattr(p, "Profile", None)
-                    if profile and isinstance(profile, (tuple, list)) and len(profile) >= 2:
-                        if profile[0] == sketch_obj:
-                            target_pad = p
-                            break
 
             if target_pad:
                 self._busy = True
@@ -2573,12 +2629,6 @@ class _PadSelectionObserver:
                     raise
                 finally:
                     self._busy = False
-                    try:
-                        import fmf_extrude
-
-                        fmf_extrude.enhance_active_extrude()
-                    except Exception:
-                        pass
         except Exception as error:
             record_startup_failure("assign selected sketch region to Pad", error)
 
@@ -2685,7 +2735,7 @@ def _restore_native_ui_now():
         main_window.show()
 
 
-def restore_disabled_native_ui():
+def restore_disabled_native_ui(*, startup_failed=False):
     """Restore stock tabs while keeping the bundled Ribbon usable."""
     from PySide import QtCore
 
@@ -2698,8 +2748,11 @@ def restore_disabled_native_ui():
             set_owned_workbench_visibility(False)
             sync_start_workbench(False)
             set_ribbon_workbench_family(False)
-        diagnostics.event("info", "ui", "disabled restoration", "healthy")
-        diagnostics.set_status("healthy", enabled=False, stockTabsRestored=True)
+        if startup_failed:
+            _restore_native_ui_now()
+        state = "degraded" if startup_failed else "healthy"
+        diagnostics.event("info", "ui", "native restoration", state)
+        diagnostics.set_status(state, enabled=is_enabled(), stockTabsRestored=True)
 
     QtCore.QTimer.singleShot(0, restore_and_record)
 
@@ -3231,155 +3284,150 @@ def _install_ribbon_host_adapter():
 def _install_searchbar_host_adapter():
     """Eliminate SearchBar event-filter lag, click swallowing, and toolbar flicker."""
     mouse_bar_mod = sys.modules.get("MouseBar")
-    if mouse_bar_mod is not None:
-        inspector_cls = getattr(mouse_bar_mod, "EventInspector_SB", None)
-        if inspector_cls is not None and not getattr(
-            inspector_cls, "_fmf_host_adapter_installed", False
-        ):
+    if getattr(mouse_bar_mod, "fmf_event_handler", False) is None:
 
-            def _adapted_event_filter(self, obj, event):
+        def _adapted_event_filter(event):
+            try:
+                from PySide.QtCore import QEvent, Qt
+                from PySide.QtGui import QKeySequence
+                from PySide.QtWidgets import (
+                    QAbstractSpinBox,
+                    QApplication,
+                    QDockWidget,
+                    QLineEdit,
+                    QPlainTextEdit,
+                    QTextEdit,
+                    QToolBar,
+                )
+            except ImportError:
+                return False
+
+            ev_type = event.type()
+            if ev_type in (
+                QEvent.Type.MouseButtonRelease,
+                QEvent.Type.GraphicsSceneMouseRelease,
+            ):
                 try:
-                    from PySide.QtCore import QEvent, Qt
-                    from PySide.QtGui import QKeySequence
-                    from PySide.QtWidgets import (
-                        QAbstractSpinBox,
-                        QApplication,
-                        QDockWidget,
-                        QLineEdit,
-                        QPlainTextEdit,
-                        QTextEdit,
-                        QToolBar,
+                    mw = Gui.getMainWindow()
+                    mouse_bar = (
+                        mw.findChild(QToolBar, "SearchBarAtMouse") if mw is not None else None
                     )
-                except ImportError:
-                    return False
-
-                ev_type = event.type()
-                if ev_type in (
-                    QEvent.Type.MouseButtonRelease,
-                    QEvent.Type.GraphicsSceneMouseRelease,
-                ):
-                    try:
-                        mw = Gui.getMainWindow()
-                        mouse_bar = (
-                            mw.findChild(QToolBar, "SearchBarAtMouse") if mw is not None else None
-                        )
-                        if (
-                            mouse_bar is not None
-                            and mouse_bar.isVisible()
-                            and not mouse_bar.underMouse()
-                        ):
-                            parent = mouse_bar.parent()
-                            top = parent.parent() if parent is not None else None
-                            if top is not None:
-                                top.close()
-                    except Exception:
-                        pass
-                    return False
-
-                if ev_type != QEvent.Type.KeyPress:
-                    return False
-
-                key_val = event.key()
-                if key_val == Qt.Key.Key_Escape:
-                    try:
-                        mw = Gui.getMainWindow()
-                        mouse_bar = (
-                            mw.findChild(QToolBar, "SearchBarAtMouse") if mw is not None else None
-                        )
-                        if (
-                            mouse_bar is not None
-                            and mouse_bar.isVisible()
-                            and not mouse_bar.underMouse()
-                        ):
-                            parent = mouse_bar.parent()
-                            top = parent.parent() if parent is not None else None
-                            if top is not None:
-                                top.close()
-                    except Exception:
-                        pass
-                    return False
-
-                focus_widget = QApplication.focusWidget()
-                if isinstance(
-                    focus_widget,
-                    (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit),
-                ):
-                    return False
-
-                shortcut_key = "S"
-                try:
-                    custom_shortcuts = App.ParamGet("User parameter:BaseApp/Preferences/Shortcut")
-                    if "SearchBar" in custom_shortcuts.GetStrings():
-                        shortcut_key = custom_shortcuts.GetString("SearchBar") or "S"
-                except Exception:
-                    pass
-
-                modifier = None
-                parts = shortcut_key.split("+")
-                if len(parts) > 1:
-                    mod_name = parts[0].strip().lower()
-                    if mod_name == "alt":
-                        modifier = Qt.KeyboardModifier.AltModifier
-                    elif mod_name == "ctrl":
-                        modifier = Qt.KeyboardModifier.ControlModifier
-                    elif mod_name == "shift":
-                        modifier = Qt.KeyboardModifier.ShiftModifier
-                    target_seq = QKeySequence(parts[1].strip())
-                else:
-                    target_seq = QKeySequence(shortcut_key.strip())
-
-                if modifier is not None:
-                    if not (event.modifiers() & modifier) or key_val != target_seq:
-                        return False
-                else:
                     if (
-                        event.modifiers()
-                        & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
-                    ) or key_val != target_seq:
-                        return False
-
-                mw = Gui.getMainWindow()
-                if mw is None:
-                    return False
-
-                toolbar = mw.findChild(QToolBar, "SearchBar")
-                if toolbar is not None and toolbar.isVisible() and toolbar.underMouse():
-                    return False
-
-                try:
-                    dw = mw.findChild(QDockWidget, "Ribbon")
-                    ribbon = dw.widget() if dw is not None else None
-                    right_tb = (
-                        ribbon.rightToolBar()
-                        if ribbon is not None and hasattr(ribbon, "rightToolBar")
-                        else None
-                    )
-                    if right_tb is not None and right_tb.underMouse():
-                        return False
+                        mouse_bar is not None
+                        and mouse_bar.isVisible()
+                        and not mouse_bar.underMouse()
+                    ):
+                        parent = mouse_bar.parent()
+                        top = parent.parent() if parent is not None else None
+                        if top is not None:
+                            top.close()
                 except Exception:
                     pass
+                return False
 
-                Gui.runCommand("SearchBar")
-                mouse_bar = mw.findChild(QToolBar, "SearchBarAtMouse")
-                if mouse_bar is not None and mouse_bar.isVisible():
-                    try:
-                        import Parameters_SearchBar
+            if ev_type != QEvent.Type.KeyPress:
+                return False
 
-                        if (
-                            Parameters_SearchBar.Settings.GetBoolSetting(
-                                "AutoFocusMouseBarEnabled", True
-                            )
-                            is True
-                        ):
-                            child = mouse_bar.findChild(QLineEdit)
-                            if child is not None:
-                                child.setFocus()
-                    except Exception:
-                        pass
-                return True
+            key_val = event.key()
+            if key_val == Qt.Key.Key_Escape:
+                try:
+                    mw = Gui.getMainWindow()
+                    mouse_bar = (
+                        mw.findChild(QToolBar, "SearchBarAtMouse") if mw is not None else None
+                    )
+                    if (
+                        mouse_bar is not None
+                        and mouse_bar.isVisible()
+                        and not mouse_bar.underMouse()
+                    ):
+                        parent = mouse_bar.parent()
+                        top = parent.parent() if parent is not None else None
+                        if top is not None:
+                            top.close()
+                except Exception:
+                    pass
+                return False
 
-            inspector_cls.eventFilter = _adapted_event_filter
-            inspector_cls._fmf_host_adapter_installed = True
+            focus_widget = QApplication.focusWidget()
+            if isinstance(
+                focus_widget,
+                (QLineEdit, QAbstractSpinBox, QTextEdit, QPlainTextEdit),
+            ):
+                return False
+
+            shortcut_key = "S"
+            try:
+                custom_shortcuts = App.ParamGet("User parameter:BaseApp/Preferences/Shortcut")
+                if "SearchBar" in custom_shortcuts.GetStrings():
+                    shortcut_key = custom_shortcuts.GetString("SearchBar") or "S"
+            except Exception:
+                pass
+
+            modifier = None
+            parts = shortcut_key.split("+")
+            if len(parts) > 1:
+                mod_name = parts[0].strip().lower()
+                if mod_name == "alt":
+                    modifier = Qt.KeyboardModifier.AltModifier
+                elif mod_name == "ctrl":
+                    modifier = Qt.KeyboardModifier.ControlModifier
+                elif mod_name == "shift":
+                    modifier = Qt.KeyboardModifier.ShiftModifier
+                target_seq = QKeySequence(parts[1].strip())
+            else:
+                target_seq = QKeySequence(shortcut_key.strip())
+
+            if modifier is not None:
+                if not (event.modifiers() & modifier) or key_val != target_seq:
+                    return False
+            else:
+                if (
+                    event.modifiers()
+                    & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier)
+                ) or key_val != target_seq:
+                    return False
+
+            mw = Gui.getMainWindow()
+            if mw is None:
+                return False
+
+            toolbar = mw.findChild(QToolBar, "SearchBar")
+            if toolbar is not None and toolbar.isVisible() and toolbar.underMouse():
+                return False
+
+            try:
+                dw = mw.findChild(QDockWidget, "Ribbon")
+                ribbon = dw.widget() if dw is not None else None
+                right_tb = (
+                    ribbon.rightToolBar()
+                    if ribbon is not None and hasattr(ribbon, "rightToolBar")
+                    else None
+                )
+                if right_tb is not None and right_tb.underMouse():
+                    return False
+            except Exception:
+                pass
+
+            Gui.runCommand("SearchBar")
+            mouse_bar = mw.findChild(QToolBar, "SearchBarAtMouse")
+            if mouse_bar is not None and mouse_bar.isVisible():
+                try:
+                    import Parameters_SearchBar
+
+                    if (
+                        Parameters_SearchBar.Settings.GetBoolSetting(
+                            "AutoFocusMouseBarEnabled", True
+                        )
+                        is True
+                    ):
+                        child = mouse_bar.findChild(QLineEdit)
+                        if child is not None:
+                            child.setFocus()
+                except Exception:
+                    pass
+            return True
+
+        mouse_bar_mod.fmf_event_handler = _adapted_event_filter
 
     search_vendor = sys.modules.get("_fmf_vendor_SearchBar")
     search_bar_cls = (
@@ -3415,7 +3463,6 @@ def _install_searchbar_host_adapter():
         search_box_mod, "_fmf_host_adapter_installed", False
     ):
         orig_searchable = getattr(search_box_mod, "fmfSearchableText", None)
-        orig_score = getattr(search_box_mod, "fmfSearchScore", None)
         if callable(orig_searchable):
 
             def _cached_searchable_text(group):
@@ -3429,14 +3476,6 @@ def _install_searchbar_host_adapter():
                 return orig_searchable(group)
 
             search_box_mod.fmfSearchableText = _cached_searchable_text
-        if callable(orig_score):
-
-            def _fast_search_score(group, search_text):
-                if not (search_text or "").strip():
-                    return 0.0
-                return orig_score(group, search_text)
-
-            search_box_mod.fmfSearchScore = _fast_search_score
         search_box_mod._fmf_host_adapter_installed = True
 
 
@@ -3523,12 +3562,14 @@ def start():
     """Initialize FMF from FreeCAD's function-scoped InitGui loader."""
     import fmf_common as diagnostics
 
-    _migrate_previous_brand_data()
-    _reconcile_reinstall()
     clear_startup_failures()
     register_lifecycle_commands()
     register_preferences_page()
     install_lifecycle_menu()
+    if not _startup_step("profile migration", _migrate_previous_brand_data):
+        restore_disabled_native_ui(startup_failed=True)
+        return
+    _reconcile_reinstall()
     install_activation_monitor()
     _startup_step("lifecycle guards", install_lifecycle_guards)
     _startup_step("owned workbench registration", register_owned_workbenches)
@@ -3537,8 +3578,10 @@ def start():
     try:
         if is_enabled():
             _startup_step("native toolbar snapshot", capture_native_toolbar_visibility)
+            if not _startup_step("installation", prepare):
+                restore_disabled_native_ui(startup_failed=True)
+                return
             _startup_step("feature command registration", register_commands)
-            _startup_step("installation", prepare)
             _startup_step("runtime", run_runtime)
             _startup_step(
                 "SearchBar",
@@ -3548,12 +3591,15 @@ def start():
             )
             _startup_step("SearchBar services", _set_searchbar_service, True)
             _configure_ribbon_cache_scope()
-            _startup_step(
+            ribbon_loaded = _startup_step(
                 "FreeCAD Ribbon",
                 load_vendor,
                 "FreeCAD_Ribbon",
                 os.path.join(ADDON_ROOT, "bundled-addons", "FreeCAD-Ribbon"),
             )
+            if not ribbon_loaded:
+                restore_disabled_native_ui(startup_failed=True)
+                return
             _startup_step("UI mode synchronization", defer_ui_mode_sync)
             _startup_step("enabled UI validation", register_startup_validation)
             import fmf_transitions

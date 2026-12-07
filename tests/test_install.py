@@ -181,6 +181,33 @@ def test_baseline_is_written_once_and_never_overwritten(env, bootstrap):
     assert again == baseline
 
 
+def test_upgrade_imports_old_profile_backup_without_writing_to_it(tmp_path, env, bootstrap):
+    prior_profile = tmp_path / "older-profile" / "FMF-Backups" / "addon-old"
+    prior_profile.mkdir(parents=True)
+    old_ribbon = prior_profile / "RibbonStructure.json"
+    old_ribbon.write_text('{"original": true}', encoding="utf-8")
+    bootstrap._write_baseline(str(prior_profile), True)
+    state = bootstrap._state_from_baseline(bootstrap._read_baseline(), False)
+    state["packageVersion"] = "1.8.0"
+    bootstrap.write_state(state)
+    Path(bootstrap.RIBBON_DIR).mkdir(parents=True)
+    Path(bootstrap.RIBBON_PATH).write_text('{"installed": true}', encoding="utf-8")
+
+    assert bootstrap.prepare() == "updated"
+    migrated = Path(bootstrap._read_baseline()["backupRoot"])
+    assert migrated.is_relative_to(Path(bootstrap.BACKUP_ROOT))
+    assert bootstrap.read_state()["backupRoot"] == str(migrated)
+    assert (migrated / old_ribbon.name).read_bytes() == old_ribbon.read_bytes()
+    assert len(list((migrated / "updates").iterdir())) == 1
+    assert bootstrap.prepare() == "unchanged"
+    assert list(prior_profile.iterdir()) == [old_ribbon]
+
+    _, problems = bootstrap.restore()
+    assert not problems
+    assert Path(bootstrap.RIBBON_PATH).read_bytes() == old_ribbon.read_bytes()
+    assert list(prior_profile.iterdir()) == [old_ribbon]
+
+
 def test_existing_state_is_migrated_to_the_immutable_baseline(env, bootstrap):
     """Upgrading from a pre-baseline release must retain its original restore data."""
     backup_root = Path(bootstrap.BACKUP_ROOT) / "addon-old"

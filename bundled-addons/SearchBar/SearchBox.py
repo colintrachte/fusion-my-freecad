@@ -45,11 +45,17 @@ from PySide.QtGui import (
 )
 
 
+def _fmfTooltipText(group):
+    # Document results carry structured tooltip data for their preview handlers.
+    tooltip = group.get("toolTip")
+    return tooltip if isinstance(tooltip, str) else ""
+
+
 def fmfSearchableText(group):
     """Return visible, native, and FMF discovery vocabulary for a result."""
     import re
 
-    tooltip = group.get("toolTip", "")
+    tooltip = _fmfTooltipText(group)
     match = re.search(r"<i>([^<]+)</i>", tooltip)
     command_id = group.get("action", {}).get("commandId", "") or (
         match.group(1) if match else ""
@@ -66,7 +72,7 @@ def fmfSearchableText(group):
 
 def fmfResultText(group):
     """Disambiguate commands whose Fusion discovery terms overlap."""
-    tooltip = group.get("toolTip", "")
+    tooltip = _fmfTooltipText(group)
     command_id = group.get("action", {}).get("commandId", "")
     if command_id == "PartDesign_Pad" or "PartDesign_Pad" in tooltip:
         return "Pad / Extrude (Part Design)"
@@ -79,7 +85,10 @@ def fmfSearchScore(userInput, group):
     """Rank catalog commands while preserving SearchBar-only result types."""
     import re
 
-    tooltip = group.get("toolTip", "")
+    if not userInput.strip():
+        return 0
+
+    tooltip = _fmfTooltipText(group)
     match = re.search(r"<i>([^<]+)</i>", tooltip)
     command_id = group.get("action", {}).get("commandId", "") or (
         match.group(1) if match else ""

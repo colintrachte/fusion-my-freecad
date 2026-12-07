@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 from datetime import datetime
+from pathlib import Path
 
 import FreeCAD as App
 
@@ -57,17 +58,27 @@ def main():
     with open(BASELINE_PATH, "r", encoding="utf-8") as stream:
         baseline = json.load(stream)
 
+    # A copied profile may still name an older profile as its restore source.
+    # Consult that snapshot read-only and keep new recovery files in this profile.
     backup_root = baseline.get("backupRoot") or BACKUP_ROOT
-    removed = os.path.join(backup_root, "removed-" + _timestamp())
+    local_root = Path(BACKUP_ROOT).resolve()
+    if not local_root.is_relative_to(Path(USER_ROOT).resolve()):
+        App.Console.PrintError("FMF backup directory is outside the active FreeCAD profile.\n")
+        return
+    removed = os.path.join(local_root, "removed-" + _timestamp())
     os.makedirs(removed, exist_ok=True)
 
-    if os.path.isfile(RIBBON_PATH):
-        shutil.move(RIBBON_PATH, os.path.join(removed, "RibbonStructure.json"))
     prior = os.path.join(backup_root, "RibbonStructure.json")
-    if baseline.get("ribbonHadExisting") and os.path.isfile(prior):
-        shutil.copy2(prior, RIBBON_PATH)
+    problems = []
+    if baseline.get("ribbonHadExisting") and not os.path.isfile(prior):
+        problems.append("Ribbon layout: the pre-FMF ribbon backup is unavailable")
+    else:
+        if os.path.isfile(RIBBON_PATH):
+            shutil.move(RIBBON_PATH, os.path.join(removed, "RibbonStructure.json"))
+        if baseline.get("ribbonHadExisting"):
+            shutil.copy2(prior, RIBBON_PATH)
 
-    problems = _restore_preferences(baseline.get("preferences", []))
+    problems.extend(_restore_preferences(baseline.get("preferences", [])))
 
     for name in LOCAL_FILES:
         path = os.path.join(USER_ROOT, name)

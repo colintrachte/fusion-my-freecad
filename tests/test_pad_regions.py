@@ -19,7 +19,35 @@ def sketch_env(env):
     pad.Profile = (sketch, [""])
     pad.Shape = types.SimpleNamespace(isNull=lambda: False, Solids=[object()])
     body.addObject(pad)
+    doc.openTransaction("Edit Pad")
+    env._in_edit = types.SimpleNamespace(Object=pad)
+    env.task_dialog_active = True
+    env.active_view.getActiveObject = lambda slot: body if slot == "pdbody" else None
     return types.SimpleNamespace(env=env, doc=doc, body=body, sketch=sketch, pad=pad)
+
+
+@pytest.mark.parametrize("context", ["no-task", "no-transaction", "other-body", "other-document"])
+def test_selection_does_not_mutate_pad_without_owning_task(sketch_env, context):
+    import fmf_bootstrap
+
+    env, doc, sketch, pad = sketch_env.env, sketch_env.doc, sketch_env.sketch, sketch_env.pad
+    pad.Profile = (sketch, ["InternalFace1"])
+    sketch.Visibility = True
+    if context == "no-task":
+        env.task_dialog_active = False
+    elif context == "no-transaction":
+        doc.commitTransaction()
+    elif context == "other-body":
+        foreign = doc.addObject("PartDesign::Body", "OtherBody")
+        env.active_view.getActiveObject = lambda _slot: foreign
+    else:
+        env.app.ActiveDocument = type(doc)()
+
+    fmf_bootstrap._PadSelectionObserver().addSelection(doc.Name, sketch.Name, "InternalFace2")
+
+    assert pad.Profile == (sketch, ["InternalFace1"])
+    assert sketch.Visibility
+    assert doc.recomputes == 0
 
 
 def test_pad_region_accumulation_and_toggle(sketch_env):

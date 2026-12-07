@@ -81,6 +81,25 @@ def test_normal_startup_registers_everything(env, bootstrap, monkeypatch):
     assert len(env.selection_observers) == 2  # _PadSelectionObserver, _DressUpSelectionObserver
 
 
+def test_failed_profile_migration_keeps_recovery_and_restores_native_ui(
+    env, bootstrap, monkeypatch
+):
+    def fail_migration():
+        raise OSError("Cannot migrate profile")
+
+    restored = []
+    monkeypatch.setattr(bootstrap, "_migrate_previous_brand_data", fail_migration)
+    monkeypatch.setattr(bootstrap, "_restore_native_ui_now", lambda: restored.append(True))
+
+    _run_init_gui(env, bootstrap, monkeypatch)
+    FakeTimer.pump()
+
+    assert {"FMF_Verify", "FMF_Restore", "FMF_Enable"} <= env.commands.keys()
+    assert "FMF_CreateSketch" not in env.commands
+    assert any(failure["step"] == "profile migration" for failure in bootstrap.startup_failures())
+    assert restored == [True]
+
+
 def test_shutdown_restores_native_toolbar_visibility_without_disabling_fmf(env, bootstrap):
     class Toolbar(env.qtwidgets.QToolBar):
         def __init__(self, name, visible):
@@ -522,9 +541,11 @@ def test_ribbon_family_switch_hides_only_the_corresponding_four_tabs(env, bootst
             return self.ids[index]
 
         def setTabVisible(self, index, visible):
+            assert ribbon._fmfProgrammaticTabChange
             self.visible[index] = visible
 
         def setCurrentIndex(self, index):
+            assert ribbon._fmfProgrammaticTabChange
             self.current = index
 
     tabs = TabBar()
@@ -547,6 +568,7 @@ def test_ribbon_family_switch_hides_only_the_corresponding_four_tabs(env, bootst
     assert visibility["PartDesignWorkbench"] is True
     assert visibility["FMFDesignWorkbench"] is False
     assert tabs.ids[tabs.current] == "PartDesignWorkbench"
+    assert ribbon._fmfProgrammaticTabChange is False
 
 
 def test_disabled_startup_registers_only_lifecycle_commands(env, bootstrap, monkeypatch):
@@ -1155,6 +1177,24 @@ def test_searchbar_service_lifecycle_calls_loaded_vendor_module(env, bootstrap, 
     bootstrap._set_searchbar_service(False)
 
     assert calls == ["install", "uninstall"]
+
+
+def test_searchbar_adapter_preserves_qt_event_filter_override(env, bootstrap, monkeypatch):
+    class Inspector:
+        def eventFilter(self, obj, event):
+            return False
+
+    original = Inspector.eventFilter
+    mouse_bar = types.SimpleNamespace(EventInspector_SB=Inspector, fmf_event_handler=None)
+    monkeypatch.setitem(sys.modules, "MouseBar", mouse_bar)
+
+    bootstrap._install_searchbar_host_adapter()
+
+    assert Inspector.eventFilter is original
+    assert callable(mouse_bar.fmf_event_handler)
+    handler = mouse_bar.fmf_event_handler
+    bootstrap._install_searchbar_host_adapter()
+    assert mouse_bar.fmf_event_handler is handler
 
 
 def test_startup_failures_are_cleared_on_a_clean_launch(env, bootstrap, monkeypatch):
