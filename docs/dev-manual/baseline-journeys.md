@@ -20,6 +20,15 @@ OS, display scale, clean/custom profile, elapsed time, errors, assistance, and r
 capture the build and workbench probe. GUI timing, screenshots, and interaction results remain
 manual evidence and must not be inferred from the static output.
 
+## Packaged Windows qualification
+
+`tools/qualify_freecad.py` runs the actual FMF ZIP in disposable FreeCAD profiles. The release
+workflow runs it on the minimum supported FreeCAD release and the current stable target. It
+checks SearchBar with an open document, native Pad region selection, the absence of the old FMF
+extrusion overlay, sketch edit transitions, and a copied-profile upgrade with a sibling backup
+path. The run fails on a missing result, a fatal FreeCAD log entry, or an abnormal exit. The
+manual walkthrough below still covers visual layout, viewport interaction, and other commands.
+
 ## Running against the FreeCAD source build
 
 An installed FreeCAD executable is not required. The upstream reference checkout may provide a

@@ -2,7 +2,8 @@
 
 This is the maintainer's start-to-finish release runbook. The preparation command updates the
 version everywhere it belongs. GitHub then repeats all automated checks, builds the archive, and
-uploads a **draft** release. Nothing becomes public until you review the draft and click
+tests that archive in FreeCAD before uploading a **draft** release. Nothing becomes public until
+you review the draft and click
 **Publish release**.
 
 ## One-time setup
@@ -86,13 +87,25 @@ from the committed source.
 2. Choose **Actions → Build and upload draft release → Run workflow**.
 3. Leave the branch set to `main`, enter the version without `v` (for example `1.3.0`), and run it.
 4. Open the completed run. Its summary links to the draft release.
-5. Download the ZIP and checksum once. Verify the filenames, checksum, archive structure, release
+5. Review the FreeCAD 1.1.0 and 26.3 qualification artifacts. They record the tested ZIP digest,
+   FreeCAD/Qt versions, clean-install and migrated-profile results, and any fatal host errors.
+   Download the ZIP and checksum once. Verify the filenames, checksum, archive structure, release
    title and notes, and a clean installation with **Verify FMF**.
 6. After explicit publication approval, click **Edit**, then **Publish release**.
 
 The workflow refuses to release from another branch, a mismatched version, missing or unfinished
-release notes, failed lint/format/tests, or an invalid archive. It creates tag `v1.3.0` at the exact
-commit it built and uploads both release files.
+release notes, failed lint/format/tests, an invalid archive, or failed FreeCAD qualification. It
+creates tag `v1.3.0` at the exact commit it built and uploads both release files.
+
+For a FreeCAD release candidate or a local reproduction, run the same qualification against the
+candidate executable and the FMF ZIP you intend to ship:
+
+```powershell
+python tools/qualify_freecad.py --freecad "<FreeCAD install>/bin/freecad.exe" --archive dist/FMF-1.3.0.zip --output-dir ai_poop/release-qualification
+```
+
+When a new FreeCAD release becomes the stable qualification target, update the Windows asset URL,
+published SHA-256, and expected version together in `.github/workflows/release.yml`.
 
 ## If something fails
 

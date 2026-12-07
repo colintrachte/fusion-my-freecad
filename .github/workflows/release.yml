@@ -9,15 +9,17 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: release
   cancel-in-progress: false
 
 jobs:
-  release:
+  package:
     runs-on: ubuntu-24.04
+    outputs:
+      notes: ${{ steps.metadata.outputs.notes }}
     steps:
       - name: Refuse releases from another branch
         if: github.ref != 'refs/heads/main'
@@ -73,12 +75,88 @@ jobs:
             dist/FMF-${{ inputs.version }}.zip
             dist/FMF-${{ inputs.version }}.zip.sha256
 
+  qualify:
+    needs: package
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - version: "1.1.0"
+            tag: "1.1.0"
+            asset: FreeCAD_1.1.0-Windows-x86_64-py311.7z
+            sha256: 040a6971614e7ad0455b4080b13144f9c6b2e154904d9fd443fd8dd357927cab
+          - version: "26.3.0"
+            tag: "26.3"
+            asset: FreeCAD_26.3-Windows-x86_64.7z
+            sha256: 097f7bb05e43770583599ed9f079ae3a70649be23a776fa7c426cb33c3413a5a
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: FMF-${{ inputs.version }}
+          path: dist
+      - name: Download and verify the official FreeCAD binary
+        shell: pwsh
+        env:
+          FREECAD_TAG: ${{ matrix.tag }}
+          FREECAD_ASSET: ${{ matrix.asset }}
+          FREECAD_SHA256: ${{ matrix.sha256 }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $portable = New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/freecad-portable"
+          $archive = Join-Path $env:RUNNER_TEMP $env:FREECAD_ASSET
+          $uri = "https://github.com/FreeCAD/FreeCAD/releases/download/$env:FREECAD_TAG/$env:FREECAD_ASSET"
+          curl.exe --fail --location --silent --show-error --retry 3 --output $archive $uri
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne $env:FREECAD_SHA256) {
+            throw 'FreeCAD asset checksum mismatch'
+          }
+          tar.exe -xf $archive -C $portable.FullName
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $exe = Get-ChildItem -LiteralPath $portable.FullName -Recurse -Filter FreeCAD.exe |
+            Where-Object { $_.Directory.Name -eq 'bin' } | Select-Object -First 1
+          if (!$exe) { throw 'Extracted archive does not contain bin/FreeCAD.exe' }
+          "FREECAD_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+      - name: Exercise the candidate archive inside FreeCAD
+        shell: pwsh
+        env:
+          RELEASE_VERSION: ${{ inputs.version }}
+          FREECAD_VERSION: ${{ matrix.version }}
+        run: |
+          python tools/qualify_freecad.py --freecad $env:FREECAD_EXE --archive "dist/FMF-$env:RELEASE_VERSION.zip" --expect-version $env:FREECAD_VERSION --output-dir qualification
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: qualification-FreeCAD-${{ matrix.version }}
+          path: |
+            qualification/**/qualification.json
+            qualification/**/profile/*.log
+            qualification/**/profile/clean.json
+            qualification/**/profile/upgrade.json
+
+  draft:
+    needs: [package, qualify]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: FMF-${{ inputs.version }}
+          path: dist
       - name: Create tagged draft release and upload files
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_VERSION: ${{ inputs.version }}
-          RELEASE_NOTES: ${{ steps.metadata.outputs.notes }}
+          RELEASE_NOTES: ${{ needs.package.outputs.notes }}
         run: |
+          (cd dist && sha256sum -c "FMF-${RELEASE_VERSION}.zip.sha256")
           gh release create "v${RELEASE_VERSION}" \
             "dist/FMF-${RELEASE_VERSION}.zip" \
             "dist/FMF-${RELEASE_VERSION}.zip.sha256" \

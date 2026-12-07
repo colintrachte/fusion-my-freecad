@@ -1,0 +1,159 @@
+"""Interactive-host checks for the exact FMF archive staged by qualify_freecad.py."""
+
+import json
+import os
+import traceback
+from pathlib import Path
+
+import FreeCAD as App
+import FreeCADGui as Gui
+import Part
+from PySide import QtCore, QtGui, QtWidgets
+
+OUTPUT = Path(os.environ["FMF_QUALIFICATION_RESULT"])
+
+
+def check():
+    from SearchBoxLight import SearchBoxLight
+
+    import fmf_bootstrap as fmf
+
+    checks = {}
+    checks["healthyStartup"] = fmf.verify()[0]
+    document = App.newDocument("FMFQualification")
+    document.UndoMode = 1
+    body = document.addObject("PartDesign::Body", "Body")
+    sketch = body.newObject("Sketcher::SketchObject", "Sketch")
+    sketch.Label = "FMF Qualification Sketch"
+    points = [(-10, -5), (10, -5), (10, 5), (-10, 5), (-10, -5)]
+    segments = list(zip(points, points[1:])) + [((0, -5), (0, 5))]
+    for start, end in segments:
+        sketch.addGeometry(Part.LineSegment(App.Vector(*start, 0), App.Vector(*end, 0)), False)
+    sketch.MakeInternals = True
+    document.recompute()
+    document.saveAs(str(OUTPUT.with_name("Qualification.FCStd")))
+    Gui.updateGui()
+
+    window = Gui.getMainWindow()
+    search = next(box for box in window.findChildren(SearchBoxLight) if box.isVisible())
+    QtCore.QCoreApplication.sendEvent(search, QtGui.QFocusEvent(QtCore.QEvent.Type.FocusIn))
+    for query, result in [
+        ("FMF Qualification Sketch", "FMF Qualification Sketch (Sketch)"),
+        ("extrude join", "Pad / Extrude (Part Design)"),
+    ]:
+        search.setText(query)
+        checks["search:" + query] = any(
+            search.mdl.item(row, 0).text() == result for row in range(search.mdl.rowCount())
+        )
+    search.clearFocus()
+
+    gui_document = Gui.activeDocument()
+    gui_document.activeView().setActiveObject("pdbody", body)
+    pad = body.newObject("PartDesign::Pad", "Pad")
+    pad.Profile = (sketch, ["InternalFace1"])
+    pad.Length = 10
+    document.recompute()
+    sketch.Visibility = True
+    document.commitTransaction()
+    initial_volume = pad.Shape.Volume
+    Gui.Selection.addSelection(body, "Sketch.InternalFace2")
+    checks["selectionLeavesExistingPadUntouched"] = (
+        list(pad.Profile[1]) == ["InternalFace1"]
+        and sketch.Visibility
+        and pad.Shape.Volume == initial_volume
+    )
+    Gui.Selection.clearSelection()
+
+    document.openTransaction("Edit Pad qualification")
+    gui_document.setEdit(pad.Name)
+    Gui.updateGui()
+    App.Console.PrintLog("FMF qualification: Pad task opened.\n")
+    checks["nativePadTaskOpened"] = (
+        getattr(gui_document.getInEdit(), "Object", None) == pad and Gui.Control.activeDialog()
+    )
+    checks["noDuplicateExtrudeEditor"] = not any(
+        widget.objectName().startswith(("FMF_SmartExtrude", "FMF_ExtrudeHud"))
+        for widget in window.findChildren(QtCore.QObject)
+    )
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(body, "Sketch.InternalFace2")
+    checks["activePadAccumulatesRegions"] = (
+        list(pad.Profile[1]) == ["InternalFace1", "InternalFace2"]
+        and len(pad.Shape.Solids) == 1
+        and pad.Shape.Volume > initial_volume
+    )
+    # The macro opened the transaction explicitly, so finish it using the same
+    # document rollback a native task's reject handler uses.
+    App.Console.PrintLog("FMF qualification: aborting the Pad transaction.\n")
+    document.abortTransaction()
+    App.Console.PrintLog("FMF qualification: Pad transaction aborted.\n")
+    Gui.Control.closeDialog()
+    gui_document.resetEdit()
+    Gui.updateGui()
+    checks["abortRestoresPad"] = list(pad.Profile[1]) == ["InternalFace1"]
+    Gui.Selection.clearSelection()
+
+    document.openTransaction("Commit Pad qualification")
+    gui_document.setEdit(pad.Name)
+    Gui.updateGui()
+    Gui.Selection.addSelection(body, "Sketch.InternalFace2")
+    document.commitTransaction()
+    Gui.Control.closeDialog()
+    gui_document.resetEdit()
+    committed = list(pad.Profile[1]) == ["InternalFace1", "InternalFace2"]
+    document.undo()
+    document.recompute()
+    checks["undoRestoresPad"] = committed and list(pad.Profile[1]) == ["InternalFace1"]
+    Gui.Selection.clearSelection()
+
+    gui_document.setEdit(sketch.Name)
+    Gui.updateGui()
+    checks["sketchEntered"] = getattr(gui_document.getInEdit(), "Object", None) == sketch
+    gui_document.resetEdit()
+    Gui.updateGui()
+    checks["sketchFinished"] = gui_document.getInEdit() is None
+    App.closeDocument(document.Name)
+
+    if os.environ["FMF_QUALIFICATION_PHASE"] == "upgrade":
+        Gui.activateWorkbench("FMFDesignWorkbench")
+        Gui.updateGui()
+        fmf.disable()
+        Gui.updateGui()
+        checks["nativeWorkbenchRestored"] = (
+            not fmf.is_enabled() and Gui.activeWorkbench().name() == "PartDesignWorkbench"
+        )
+        fmf.enable()
+        Gui.updateGui()
+        checks["fmfWorkbenchRestored"] = (
+            fmf.is_enabled() and Gui.activeWorkbench().name() == "FMFDesignWorkbench"
+        )
+    return checks
+
+
+def run():
+    result = {"version": ".".join(App.Version()[:3]), "qt": QtCore.qVersion()}
+    unexpected_dialogs = []
+
+    def record_dialog():
+        modal = QtWidgets.QApplication.activeModalWidget()
+        if isinstance(modal, QtWidgets.QMessageBox):
+            unexpected_dialogs.append(modal.text())
+            modal.reject()
+
+    watchdog = QtCore.QTimer()
+    watchdog.timeout.connect(record_dialog)
+    watchdog.start(200)
+    try:
+        result["checks"] = check()
+        result["passed"] = all(result["checks"].values()) and not unexpected_dialogs
+    except Exception:
+        result["passed"] = False
+        result["error"] = traceback.format_exc()
+    result["unexpectedDialogs"] = unexpected_dialogs
+    OUTPUT.write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+    for document in App.listDocuments().values():
+        App.closeDocument(document.Name)
+    Gui.getMainWindow().close()
+
+
+QtCore.QTimer.singleShot(800, run)
