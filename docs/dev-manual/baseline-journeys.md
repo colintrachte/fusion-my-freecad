@@ -24,10 +24,13 @@ manual evidence and must not be inferred from the static output.
 
 `tools/qualify_freecad.py` runs the actual FMF ZIP in disposable FreeCAD profiles. The release
 workflow runs it on the minimum supported FreeCAD release and the current stable target. It
-checks SearchBar with an open document, native Pad region selection, the absence of the old FMF
-extrusion overlay, sketch edit transitions, and a copied-profile upgrade with a sibling backup
-path. The run fails on a missing result, a fatal FreeCAD log entry, or an abnormal exit. The
-manual walkthrough below still covers visual layout, viewport interaction, and other commands.
+checks SearchBar with an open document, starts a native Pad preview from the Ribbon's Extrude
+button, verifies Pad cancellation and region selection, checks for the old FMF extrusion overlay,
+and exercises sketch edit transitions. It also tests a copied-profile upgrade with a sibling
+backup path and recovery from a truncated state file while preserving the restore baseline.
+The run fails on a missing or malformed result, a fatal FreeCAD error or Qt signal teardown
+warning in the log or console output, or an abnormal exit. The manual walkthrough below still
+covers visual layout, viewport interaction, and other commands.
 
 ## Running against the FreeCAD source build
 

@@ -88,7 +88,8 @@ from the committed source.
 3. Leave the branch set to `main`, enter the version without `v` (for example `1.3.0`), and run it.
 4. Open the completed run. Its summary links to the draft release.
 5. Review the FreeCAD 1.1.0 and 26.3 qualification artifacts. They record the tested ZIP digest,
-   FreeCAD/Qt versions, clean-install and migrated-profile results, and any fatal host errors.
+   FreeCAD/Qt versions, clean-install, migrated-profile and interrupted-state recovery results,
+   and any fatal host errors.
    Download the ZIP and checksum once. Verify the filenames, checksum, archive structure, release
    title and notes, and a clean installation with **Verify FMF**.
 6. After explicit publication approval, click **Edit**, then **Publish release**.

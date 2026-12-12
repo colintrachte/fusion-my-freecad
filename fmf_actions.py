@@ -35,7 +35,9 @@ class CanonicalActionRegistry:
         self._action_type = action_type
         self._actions: dict[str, Any] = {}
         self._inventory: tuple[Any, ...] | None = None
-        self._trigger_connections: dict[tuple[str, str], tuple[Any, Any, Callable[..., None]]] = {}
+        self._trigger_connections: dict[
+            tuple[str, str], tuple[Any, Any, Callable[..., None], Any]
+        ] = {}
         self._generation = 0
         self._missing_at_generation: dict[str, int] = {}
         self._direct_lookups = 0
@@ -93,16 +95,24 @@ class CanonicalActionRegistry:
         signal = getattr(action, "triggered", None) if action is not None else None
         if signal is None or not hasattr(signal, "connect"):
             return False
-        signal.connect(callback)
-        self._trigger_connections[key] = (action, signal, callback)
+        connection = signal.connect(callback)
+        self._trigger_connections[key] = (action, signal, callback, connection)
         return True
 
     def disconnect_owner(self, owner: str) -> None:
-        for key, (_action, signal, callback) in tuple(self._trigger_connections.items()):
+        for key, (_action, signal, callback, connection) in tuple(
+            self._trigger_connections.items()
+        ):
             if key[0] != owner:
                 continue
             try:
-                signal.disconnect(callback)
+                if connection is None:
+                    signal.disconnect(callback)
+                else:
+                    from PySide.QtCore import QObject
+
+                    # Qt can invalidate the connection when the native action is replaced.
+                    QObject.disconnect(connection)
             except (RuntimeError, TypeError, ValueError):
                 pass
             del self._trigger_connections[key]

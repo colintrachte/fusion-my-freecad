@@ -138,6 +138,7 @@ jobs:
             qualification/**/profile/*.log
             qualification/**/profile/clean.json
             qualification/**/profile/upgrade.json
+            qualification/**/profile/recovery.json
 
   draft:
     needs: [package, qualify]

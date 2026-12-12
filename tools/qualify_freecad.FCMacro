@@ -49,6 +49,34 @@ def check():
 
     gui_document = Gui.activeDocument()
     gui_document.activeView().setActiveObject("pdbody", body)
+    ribbon = window.findChild(QtWidgets.QDockWidget, "Ribbon")
+    pad_control = next(
+        child
+        for child in ribbon.findChildren(QtWidgets.QToolButton, "PartDesign_Pad")
+        if child.isVisible() and child.isEnabled()
+    )
+    button = pad_control.findChild(QtWidgets.QToolButton, "CommandButton") or pad_control
+    Gui.Selection.clearSelection()
+    Gui.Selection.addSelection(body, "Sketch.InternalFace1")
+    button.click()
+    document.recompute()
+    Gui.updateGui()
+    preview = getattr(gui_document.getInEdit(), "Object", None)
+    checks["ribbonPadCreatesNativePreview"] = (
+        preview is not None
+        and preview.TypeId == "PartDesign::Pad"
+        and preview.Profile[0] == sketch
+        and list(preview.Profile[1]) == ["InternalFace1"]
+        and len(preview.Shape.Solids) == 1
+    )
+    document.abortTransaction()
+    Gui.Control.closeDialog()
+    gui_document.resetEdit()
+    Gui.Selection.clearSelection()
+    checks["abortingRibbonPadRemovesPreview"] = not any(
+        obj.TypeId == "PartDesign::Pad" for obj in body.Group
+    )
+
     pad = body.newObject("PartDesign::Pad", "Pad")
     pad.Profile = (sketch, ["InternalFace1"])
     pad.Length = 10
@@ -114,7 +142,7 @@ def check():
     checks["sketchFinished"] = gui_document.getInEdit() is None
     App.closeDocument(document.Name)
 
-    if os.environ["FMF_QUALIFICATION_PHASE"] == "upgrade":
+    if os.environ["FMF_QUALIFICATION_PHASE"] in {"upgrade", "recovery"}:
         Gui.activateWorkbench("FMFDesignWorkbench")
         Gui.updateGui()
         fmf.disable()
