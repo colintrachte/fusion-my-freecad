@@ -120,14 +120,22 @@ jobs:
           $exe = Get-ChildItem -LiteralPath $portable.FullName -Recurse -Filter FreeCAD.exe |
             Where-Object { $_.Directory.Name -eq 'bin' } | Select-Object -First 1
           if (!$exe) { throw 'Extracted archive does not contain bin/FreeCAD.exe' }
+          # FreeCAD explicitly requests desktop OpenGL. Give its disposable installation
+          # the Mesa renderer from the same verified archive instead of the runner's GL 1.1.
+          $softwareGl = Join-Path $exe.Directory.FullName 'opengl32sw.dll'
+          $desktopGl = Join-Path $exe.Directory.FullName 'opengl32.dll'
+          if (!(Test-Path -LiteralPath $desktopGl -PathType Leaf)) {
+            if (!(Test-Path -LiteralPath $softwareGl -PathType Leaf)) {
+              throw 'Extracted FreeCAD archive is missing its bundled software OpenGL renderer'
+            }
+            Copy-Item -LiteralPath $softwareGl -Destination $desktopGl
+          }
           "FREECAD_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
       - name: Exercise the candidate archive inside FreeCAD
         shell: pwsh
         env:
           RELEASE_VERSION: ${{ inputs.version }}
           FREECAD_VERSION: ${{ matrix.version }}
-          # Hosted Windows runners can expose only OpenGL 1.1 through the system driver.
-          QT_OPENGL: software
         run: |
           python tools/qualify_freecad.py --freecad $env:FREECAD_EXE --archive "dist/FMF-$env:RELEASE_VERSION.zip" --expect-version $env:FREECAD_VERSION --output-dir qualification
           exit $LASTEXITCODE
