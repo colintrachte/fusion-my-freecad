@@ -126,6 +126,8 @@ jobs:
         env:
           RELEASE_VERSION: ${{ inputs.version }}
           FREECAD_VERSION: ${{ matrix.version }}
+          # Hosted Windows runners can expose only OpenGL 1.1 through the system driver.
+          QT_OPENGL: software
         run: |
           python tools/qualify_freecad.py --freecad $env:FREECAD_EXE --archive "dist/FMF-$env:RELEASE_VERSION.zip" --expect-version $env:FREECAD_VERSION --output-dir qualification
           exit $LASTEXITCODE
