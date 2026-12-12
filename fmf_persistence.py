@@ -34,23 +34,25 @@ def is_parameters_dirty() -> bool:
 
 
 def flush_parameters(*, force: bool = False) -> bool:
-    """Save parameters to disk if dirty or forced, resetting the dirty flag."""
+    """Save parameters to disk if dirty or forced, leaving failed saves pending."""
     global _parameters_dirty, _flush_count
     if not _parameters_dirty and not force:
         return False
 
-    _parameters_dirty = False
     _flush_count += 1
-    app = _get_app()
-    if app is not None:
-        save_fn = getattr(app, "saveParameter", None)
-        if callable(save_fn):
-            try:
-                save_fn()
-                return True
-            except Exception:
-                return False
-    return False
+    save_fn = getattr(_get_app(), "saveParameter", None)
+    if not callable(save_fn):
+        _parameters_dirty = True
+        return False
+
+    # A new dirty mark during the save belongs to the next flush.
+    _parameters_dirty = False
+    try:
+        save_fn()
+    except Exception:
+        _parameters_dirty = True
+        return False
+    return True
 
 
 def snapshot() -> dict[str, Any]:

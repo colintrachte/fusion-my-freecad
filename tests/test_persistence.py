@@ -35,6 +35,36 @@ def test_persistence_force_flush(env):
     assert env.saved_parameters == 1
 
 
+@pytest.mark.parametrize("force", [False, True], ids=["dirty", "forced"])
+def test_failed_save_is_retried_on_the_next_normal_flush(env, monkeypatch, force):
+    def fail_save():
+        raise OSError("preferences could not be written")
+
+    if not force:
+        persistence.mark_parameters_dirty()
+    with monkeypatch.context() as patch:
+        patch.setattr(env.app, "saveParameter", fail_save)
+        assert persistence.flush_parameters(force=force) is False
+
+    assert persistence.is_parameters_dirty() is True
+    assert persistence.flush_parameters() is True
+    assert persistence.is_parameters_dirty() is False
+    assert persistence.flush_parameters() is False
+    assert env.saved_parameters == 1
+    assert persistence.snapshot()["flush_count"] == 2
+
+
+def test_unavailable_save_keeps_preferences_dirty(env, monkeypatch):
+    persistence.mark_parameters_dirty()
+    with monkeypatch.context() as patch:
+        patch.delattr(env.app, "saveParameter")
+        assert persistence.flush_parameters() is False
+
+    assert persistence.flush_parameters() is True
+    assert persistence.is_parameters_dirty() is False
+    assert env.saved_parameters == 1
+
+
 def test_persistence_reset():
     persistence.mark_parameters_dirty()
     assert persistence.is_parameters_dirty() is True
