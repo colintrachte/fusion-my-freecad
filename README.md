@@ -12,16 +12,17 @@ format, and everything it changes can be undone from inside FreeCAD.
 
 ## Status
 
-Version **1.9.8** is available from
-[GitHub Releases](https://github.com/colintrachte/FusionMyFreeCAD/releases/tag/v1.9.8) as a
-self-contained archive. FMF has not yet been submitted to FreeCAD's add-on index;
-catalog publication remains separate work.
+The source version is **3.0.0**. Published self-contained archives are available from
+[GitHub Releases](https://github.com/colintrachte/fusion-my-freecad/releases/latest).
+FMF has not yet been submitted to FreeCAD's add-on index. Catalog publication remains separate work.
 
 ## Install
 
-Download `FMF-1.9.8.zip` from the
-[1.9.8 release](https://github.com/colintrachte/FusionMyFreeCAD/releases/tag/v1.9.8), extract its
-top-level `FMF` folder into FreeCAD's user `Mod` directory, and restart FreeCAD. Full
+Download the ZIP from the
+[latest published release](https://github.com/colintrachte/fusion-my-freecad/releases/latest).
+For 3.0.0, the archive is `FMF-3.0.0.zip` on the
+[3.0.0 release](https://github.com/colintrachte/fusion-my-freecad/releases/tag/v3.0.0) page once published.
+Extract its top-level `FMF` folder into FreeCAD's user `Mod` directory and restart FreeCAD. Full
 platform-by-platform steps, verification, update, and removal instructions are in
 the [installation guide](docs/user-manual/installation.md).
 
