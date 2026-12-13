@@ -9,8 +9,8 @@ or newer and Python 3.11 or newer, as declared in `package.xml`.
 2. Back up your FreeCAD user-data directory if it contains a profile you care about.
 3. Download the ZIP and its `.sha256` file from the
    [latest published release](https://github.com/colintrachte/fusion-my-freecad/releases/latest).
-   For 3.0.0, look for `FMF-3.0.0.zip` on the
-   [3.0.0 release](https://github.com/colintrachte/fusion-my-freecad/releases/tag/v3.0.0) page once published.
+   For 2.0.0, look for `FMF-2.0.0.zip` on the
+   [2.0.0 release](https://github.com/colintrachte/fusion-my-freecad/releases/tag/v2.0.0) page once published.
    The repository's 1.9.0 state is the first release published from the privacy-cleaned history.
 4. Optionally verify the archive against the published SHA-256 checksum.
 5. Open the archive and copy its top-level `FMF` folder into the `Mod` directory under

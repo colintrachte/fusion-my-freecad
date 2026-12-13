@@ -2,12 +2,14 @@
 
 All notable user-visible changes to FMF are recorded here.
 
-## 3.0.0 — 2026-12-12
+## 2.0.0 — 2026-12-12
 
 - **Ribbon and Sketcher:** Improved switching between FMF and stock workbenches and the handoff
   into and out of sketch edit mode.
 - **Part Design:** The Ribbon's Extrude action opens FreeCAD's native Pad task with the selected
   sketch regions. Search distinguishes Part Design Pad from Part Extrude.
+- **Mirror with Constraints:** Restored viewport selection of enclosed regions for Pad on the
+  tested Windows FreeCAD 26.3 release.
 - **Persistence and recovery:** Failed preference saves stay pending for retry. Release
   qualification now exercises a clean install, a copied-profile upgrade, and recovery from an
   interrupted state write while preserving the original restore baseline.
