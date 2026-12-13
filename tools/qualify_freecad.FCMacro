@@ -48,7 +48,21 @@ def check():
     search.clearFocus()
 
     gui_document = Gui.activeDocument()
-    gui_document.activeView().setActiveObject("pdbody", body)
+    view = gui_document.activeView()
+    view.setActiveObject("pdbody", body)
+    profile_subname = "Sketch.InternalFace1"
+    if os.name == "nt" and App.Version()[7:8] == ["bdfd04f951df2520c80ef7229a83e37b1d89d4a2"]:
+        view.viewTop()
+        view.fitAll()
+        Gui.updateGui()
+        picked = []
+        for x in (-5, 5):
+            point = view.getPointOnScreen(App.Vector(x, 2, 0))
+            hits = view.getObjectsInfo(tuple(point), 1)
+            picked.append(hits[0].get("SubName") if hits else None)
+        checks["viewportPicksSketchRegions"] = picked == [profile_subname, "Sketch.InternalFace2"]
+        if checks["viewportPicksSketchRegions"]:
+            profile_subname = picked[0]
     ribbon = window.findChild(QtWidgets.QDockWidget, "Ribbon")
     pad_control = next(
         child
@@ -57,7 +71,7 @@ def check():
     )
     button = pad_control.findChild(QtWidgets.QToolButton, "CommandButton") or pad_control
     Gui.Selection.clearSelection()
-    Gui.Selection.addSelection(body, "Sketch.InternalFace1")
+    Gui.Selection.addSelection(body, profile_subname)
     button.click()
     document.recompute()
     Gui.updateGui()

@@ -1019,6 +1019,9 @@ def immunize_sketch_internal_faces(sketch_or_vp):
     visual face rendering and edge/vertex picking.
     """
     try:
+        # The Windows FreeCAD 26.3 release passed viewport picking and native Pad preview.
+        if os.name == "nt" and App.Version()[7:8] == ["bdfd04f951df2520c80ef7229a83e37b1d89d4a2"]:
+            return False
         vp = sketch_or_vp
         if hasattr(sketch_or_vp, "isDerivedFrom") and sketch_or_vp.isDerivedFrom(
             "Sketcher::SketchObject"
